@@ -60,6 +60,8 @@ fun ArtistSheet(
     similarArtists: List<com.marea.music.data.history.TopArtist> = emptyList(),
     onPlayRadio: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
+    /** Foto oficial del artista (nítida); si no hay, se usa la portada de una canción. */
+    artistPhoto: String? = null,
     currentTrackId: String?,
     onDismiss: () -> Unit,
     onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
@@ -78,7 +80,8 @@ fun ArtistSheet(
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        val heroCover = allArtistTracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
+        val heroCover = artistPhoto?.takeIf { it.isNotBlank() }
+            ?: allArtistTracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
         Box(modifier = Modifier.fillMaxSize()) {
         MareaBackdrop {}
         Column(modifier = Modifier.fillMaxSize()) {

@@ -272,6 +272,27 @@ class MareaViewModel(
     private val _artistSimilar = MutableStateFlow<List<TopArtist>>(emptyList())
     val artistSimilar: StateFlow<List<TopArtist>> = _artistSimilar.asStateFlow()
 
+    /** Fotos oficiales de artistas (Deezer, 1000×1000): nítidas en vez de miniaturas de video. */
+    private val _artistPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    val artistPhotos: StateFlow<Map<String, String>> = _artistPhotos.asStateFlow()
+    private val photoRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Pide (una sola vez) la foto de cada artista que aún no la tenga. */
+    fun ensureArtistPhotos(names: List<String>) {
+        names.forEach { raw ->
+            val key = TitleCleaner.normalizeForMatching(TitleCleaner.extractPrimaryArtist(raw).ifBlank { raw })
+            if (key.isBlank() || !photoRequests.add(key)) return@forEach
+            viewModelScope.launch {
+                val photo = runCatching { container.recommendationEngine.findDeezerArtist(raw)?.picture }.getOrNull()
+                if (!photo.isNullOrBlank()) _artistPhotos.update { it + (key to photo) }
+            }
+        }
+    }
+
+    /** La foto nítida de [name] si ya la tenemos. */
+    fun artistPhotoKey(name: String): String =
+        TitleCleaner.normalizeForMatching(TitleCleaner.extractPrimaryArtist(name).ifBlank { name })
+
     private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<TopArtist>>()
     /** Canciones con las que se descubrió cada artista similar (respaldo para su radio). */
     private val similarSongs = java.util.concurrent.ConcurrentHashMap<String, List<TrackItem>>()
@@ -320,6 +341,7 @@ class MareaViewModel(
                 .collect {
                     refreshArtistMix()
                     refreshSimilarArtists()
+                    ensureArtistPhotos(topArtists.value.take(10).map { a -> a.name })
                 }
         }
     }
@@ -455,6 +477,7 @@ class MareaViewModel(
                 .filter { TitleCleaner.normalizeForMatching(it.name) !in own }
                 .distinctBy { TitleCleaner.normalizeForMatching(it.name) }
                 .take(12)
+            ensureArtistPhotos(_similarArtists.value.map { it.name })
         }
     }
 
@@ -947,6 +970,7 @@ class MareaViewModel(
         _selectedArtistName.value = primary
         _rawArtistRecs.value = emptyList()
         _artistSimilar.value = emptyList()
+        ensureArtistPhotos(listOf(primary))
         artistJob?.cancel()
         artistJob = viewModelScope.launch {
             _isLoadingArtistRecs.value = true
@@ -960,6 +984,7 @@ class MareaViewModel(
             _rawArtistRecs.value = recs
             _isLoadingArtistRecs.value = false
             _artistSimilar.value = runCatching { similarArtistsOf(primary, recs) }.getOrDefault(emptyList())
+            ensureArtistPhotos(_artistSimilar.value.map { it.name })
         }
     }
 

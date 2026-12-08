@@ -532,6 +532,8 @@ fun SubscriptionScreen(
         ) {
             Text("Cerrar sesión", color = MareaText, fontWeight = FontWeight.Bold)
         }
+        // Espacio para que la barra flotante y el mini reproductor no tapen el botón.
+        Spacer(Modifier.height(com.marea.music.ui.components.LocalBottomInset.current))
     }
 }
 

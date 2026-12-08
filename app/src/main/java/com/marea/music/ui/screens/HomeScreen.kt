@@ -985,7 +985,7 @@ private fun ArtistRadioCard(artist: TopArtist, onPlay: () -> Unit, onOpen: () ->
             CoverArt(
                 url = artist.coverUrl,
                 shape = RoundedCornerShape(16.dp),
-                requestSize = 300,
+                requestSize = 480,
                 modifier = Modifier.size(134.dp)
             )
             Box(

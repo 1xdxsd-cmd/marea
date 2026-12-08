@@ -173,6 +173,10 @@ class MainActivity : ComponentActivity() {
                     val weekTopTracks by viewModel.weekTopTracks.collectAsState()
                     val similarArtists by viewModel.similarArtists.collectAsState()
                     val artistSimilar by viewModel.artistSimilar.collectAsState()
+                    val artistPhotos by viewModel.artistPhotos.collectAsState()
+                    // Artistas con su foto nítida (Deezer) cuando ya llegó; si no, la portada.
+                    fun withPhotos(list: List<com.marea.music.data.history.TopArtist>) =
+                        list.map { a -> artistPhotos[viewModel.artistPhotoKey(a.name)]?.let { a.copy(coverUrl = it) } ?: a }
                     val topArtists by viewModel.topArtists.collectAsState()
                     val artistMix by viewModel.artistMix.collectAsState()
                     val isLoadingArtistMix by viewModel.isLoadingArtistMix.collectAsState()
@@ -304,7 +308,7 @@ class MainActivity : ComponentActivity() {
                                     recommendations = recommendations,
                                     isLoadingRecommendations = isLoadingRecs,
                                     topTracks = topTracks,
-                                    topArtists = topArtists,
+                                    topArtists = withPhotos(topArtists),
                                     artistMix = artistMix,
                                     isLoadingArtistMix = isLoadingArtistMix,
                                     currentTrackId = playbackState.currentTrack?.id,
@@ -323,7 +327,7 @@ class MainActivity : ComponentActivity() {
                                     dayMix = dayMix,
                                     scrollToTopSignal = tabReselect,
                                     weekTopTracks = weekTopTracks,
-                                    similarArtists = similarArtists,
+                                    similarArtists = withPhotos(similarArtists),
                                     onPlayPersonalRadio = viewModel::playPersonalRadio,
                                     onPlayArtistRadio = viewModel::playArtistRadio,
                                     isPlaying = playbackState.isPlaying
@@ -492,7 +496,8 @@ class MainActivity : ComponentActivity() {
                     artistState?.let { currentArtist ->
                         ArtistSheet(
                             state = currentArtist,
-                            similarArtists = artistSimilar,
+                            similarArtists = withPhotos(artistSimilar),
+                            artistPhoto = artistPhotos[viewModel.artistPhotoKey(currentArtist.artistName)],
                             onPlayRadio = { viewModel.playArtistRadio(currentArtist.artistName) },
                             onOpenArtist = viewModel::openArtistPage,
                             currentTrackId = playbackState.currentTrack?.id,

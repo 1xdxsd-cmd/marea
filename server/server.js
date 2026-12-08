@@ -68,25 +68,51 @@ const appUser = (req) => {
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
 // Versión más reciente del APK, para el aviso de actualización dentro de la app.
-// Se lee de public/site/config.js (version, versionCode, apkUrl, notes).
+// Se detecta sola: el APK más nuevo que subas (a public/downloads, public o la carpeta principal)
+// y su versionCode leído de adentro del archivo. config.js solo aporta las notas (y, si pones un
+// versionCode mayor que 0, manda ese).
+const apk = require('./apk');
+const apkDirs = () => [
+  process.env.MAREA_DOWNLOADS || path.join(__dirname, 'public', 'downloads'),
+  path.join(__dirname, 'public'),
+  __dirname,
+];
 app.get('/v1/app-version', (_req, res) => {
   try {
-    const text = require('fs').readFileSync(path.join(__dirname, 'public', 'site', 'config.js'), 'utf8');
+    let text = '';
+    try {
+      text = require('fs').readFileSync(path.join(__dirname, 'public', 'site', 'config.js'), 'utf8');
+    } catch (_e) {}
     const pick = (key) => {
       const m = text.match(new RegExp('\\b' + key + '\\s*:\\s*(?:\'([^\']*)\'|"([^"]*)"|(\\d+))'));
       return m ? (m[1] ?? m[2] ?? m[3]) : null;
     };
+    const newest = apk.newestApk(apkDirs());
+    const configCode = Number(pick('versionCode') || 0);
+    const versionCode = configCode > 0 ? configCode : newest ? newest.code : 0;
     res.setHeader('Cache-Control', 'no-cache');
     res.json({
       ok: true,
-      version: pick('version') || '',
-      versionCode: Number(pick('versionCode') || 0),
-      apkUrl: pick('apkUrl') || '/downloads/marea.apk',
+      version: configCode > 0 ? pick('version') || '' : versionCode ? `1.0.${versionCode}` : '',
+      versionCode,
+      apkUrl: newest ? '/downloads/latest.apk' : pick('apkUrl') || '/downloads/marea.apk',
       notes: pick('notes') || '',
     });
   } catch (_e) {
     res.json({ ok: false });
   }
+});
+
+// /downloads/latest.apk (y /downloads/marea.apk si no existe tal cual): el APK más reciente.
+app.get(['/downloads/latest.apk', '/downloads/marea.apk'], (req, res, next) => {
+  const exact = path.join(process.env.MAREA_DOWNLOADS || path.join(__dirname, 'public', 'downloads'), 'marea.apk');
+  if (req.path.endsWith('/marea.apk') && require('fs').existsSync(exact)) return next();
+  const newest = apk.newestApk(apkDirs());
+  if (!newest) return next();
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="marea.apk"');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(newest.file);
 });
 
 // Planes disponibles con precio (los muestra la app en el plan gratis).

@@ -318,13 +318,10 @@ fun FullPlayerSheet(
 
                     if (!playbackState.isAd) {
                         PlayerModeBar(
-                            mode = if (showLyrics) 1 else 0,
+                            lyricsOn = showLyrics,
                             lyricsAvailable = canLyrics,
-                            effectsActive = effects.premium && effects.anyActive,
-                            onCover = { mode = 0 },
-                            onLyrics = { mode = 1 },
+                            onToggleLyrics = { mode = if (mode == 1) 0 else 1 },
                             onQueue = onOpenQueue,
-                            onEffects = onOpenEffects,
                             onMore = { showMore = true }
                         )
                     }
@@ -344,7 +341,8 @@ fun FullPlayerSheet(
             onSleepTimer = onOpenSleepTimer,
             onEqualizer = onOpenEqualizer,
             onArtist = { onArtistClick(track.artist) },
-            onArtistRadio = { onPlayArtistRadio(track.artist) }
+            onArtistRadio = { onPlayArtistRadio(track.artist) },
+            onEffects = onOpenEffects
         )
     }
     if (showVolumeBoost) {

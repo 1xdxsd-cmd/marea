@@ -180,78 +180,73 @@ private fun CapsuleButton(
 }
 
 /**
- * Barra de modos del reproductor (vidrio): Portada y Letra cambian lo que se ve arriba, con una
- * píldora que se desliza; Cola, Efectos y Más abren su panel.
+ * Tres botones de vidrio bajo los controles: Letra (alterna con la portada), Cola y Más.
+ * Pocos y claros; lo demás vive en "Más".
  */
 @Composable
 internal fun PlayerModeBar(
-    mode: Int,
+    lyricsOn: Boolean,
     lyricsAvailable: Boolean,
-    effectsActive: Boolean,
-    onCover: () -> Unit,
-    onLyrics: () -> Unit,
+    onToggleLyrics: () -> Unit,
     onQueue: () -> Unit,
-    onEffects: () -> Unit,
     onMore: () -> Unit
 ) {
-    val shape = RoundedCornerShape(30.dp)
-    val items = listOf(
-        Triple(Icons.Rounded.Album, "Portada", onCover),
-        Triple(Icons.Rounded.Lyrics, "Letra", onLyrics),
-        Triple(Icons.AutoMirrored.Rounded.QueueMusic, "Cola", onQueue),
-        Triple(Icons.Rounded.AutoAwesome, "Efectos", onEffects),
-        Triple(Icons.Rounded.MoreHoriz, "Más", onMore)
-    )
-    BoxWithConstraints(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .clip(shape)
-            .background(LiquidFill, shape)
-            .border(1.dp, LiquidRim, shape)
-            .padding(5.dp)
+            .padding(horizontal = 36.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        val slot = maxWidth / items.size
-        val x by animateDpAsState(slot * mode, spring(dampingRatio = 0.85f, stiffness = 500f), label = "modePill")
-        Box(
-            modifier = Modifier
-                .offset(x = x)
-                .width(slot)
-                .height(44.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f))))
+        ModeButton(
+            icon = Icons.Rounded.Lyrics,
+            label = "Letra",
+            selected = lyricsOn,
+            enabled = lyricsAvailable,
+            onClick = onToggleLyrics
         )
-        Row {
-            items.forEachIndexed { index, (icon, label, action) ->
-                val selected = index == mode
-                val enabled = index != 1 || lyricsAvailable
-                val active = selected || (index == 3 && effectsActive)
-                Box(
-                    modifier = Modifier
-                        .width(slot)
-                        .height(44.dp)
-                        .pressScale(0.86f)
-                        .clickable(
-                            enabled = enabled,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = action
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = label,
-                        tint = when {
-                            !enabled -> MareaTextSecondary.copy(alpha = 0.35f)
-                            active -> if (index == 3 && !selected) MareaCyan else MareaText
-                            else -> MareaText.copy(alpha = 0.7f)
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-        }
+        ModeButton(icon = Icons.AutoMirrored.Rounded.QueueMusic, label = "Cola", onClick = onQueue)
+        ModeButton(icon = Icons.Rounded.MoreHoriz, label = "Más", onClick = onMore)
+    }
+}
+
+@Composable
+private fun ModeButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    enabled: Boolean = true
+) {
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        tween(180, easing = MareaEasing.Out),
+        label = "modeBg"
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .pressScale()
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = when {
+                !enabled -> MareaTextSecondary.copy(alpha = 0.35f)
+                selected -> MareaText
+                else -> MareaText.copy(alpha = 0.7f)
+            },
+            modifier = Modifier.size(24.dp)
+        )
     }
 }
 
@@ -267,7 +262,8 @@ internal fun PlayerMoreSheet(
     onSleepTimer: () -> Unit,
     onEqualizer: () -> Unit,
     onArtist: () -> Unit,
-    onArtistRadio: () -> Unit
+    onArtistRadio: () -> Unit,
+    onEffects: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -316,6 +312,7 @@ internal fun PlayerMoreSheet(
                 if (!track.isPodcast) Triple(Icons.Rounded.Download, downloadLabel, onDownload) else null,
                 if (!track.isPodcast) Triple(Icons.Rounded.Radio, "Radio del artista", onArtistRadio) else null,
                 if (!track.isPodcast) Triple(Icons.Rounded.Person, "Ver artista", onArtist) else null,
+                Triple(Icons.Rounded.AutoAwesome, "Efectos de sonido", onEffects),
                 Triple(Icons.AutoMirrored.Rounded.VolumeUp, "Subir volumen", onVolume),
                 Triple(Icons.Rounded.Bedtime, "Temporizador para dormir", onSleepTimer),
                 Triple(Icons.Rounded.GraphicEq, "Ecualizador", onEqualizer)
