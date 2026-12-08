@@ -1,6 +1,7 @@
 package com.marea.music.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -12,6 +13,9 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -51,7 +55,19 @@ class MareaPlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        // Cadena de audio con el karaoke de Marea (los demás efectos van sobre el reproductor).
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(AudioEffectsManager.karaoke))
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -65,11 +81,14 @@ class MareaPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        // Ecualizador (Premium) sobre la sesión de audio del reproductor.
+        // Ecualizador y efectos (Premium) sobre la sesión de audio del reproductor.
         EqualizerManager.attach(this, player.audioSessionId)
+        AudioEffectsManager.bindPlayer(this, player)
+        AudioEffectsManager.attachSession(player.audioSessionId)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
                 EqualizerManager.attach(this@MareaPlaybackService, audioSessionId)
+                AudioEffectsManager.attachSession(audioSessionId)
             }
         })
 
@@ -130,6 +149,7 @@ class MareaPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         EqualizerManager.release()
+        AudioEffectsManager.release()
         mediaSession?.run {
             player.release()
             release()

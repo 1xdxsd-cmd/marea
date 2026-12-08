@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -85,16 +86,16 @@ data class LyricsControls(
  * retroceder la letra.
  */
 @Composable
-fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean): State<Long> {
+fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean, speed: Float = 1f): State<Long> {
     val state = remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, isPlaying) {
+    LaunchedEffect(positionMs, isPlaying, speed) {
         val current = state.longValue
         val base = if (isPlaying && abs(positionMs - current) < 400L && current > positionMs) current else positionMs
         state.longValue = base
         if (!isPlaying) return@LaunchedEffect
         val startNanos = withFrameNanos { it }
         while (true) {
-            withFrameNanos { now -> state.longValue = base + (now - startNanos) / 1_000_000L }
+            withFrameNanos { now -> state.longValue = base + ((now - startNanos) / 1_000_000L * speed).toLong() }
         }
     }
     return state
@@ -121,7 +122,8 @@ fun LyricsPanel(
     val plainLines = remember(lyrics) {
         lyrics?.plainLyrics.orEmpty().lines().map { it.trim() }
     }
-    val smooth = rememberSmoothPosition(positionMs, isPlaying)
+    val effects by com.marea.music.player.AudioEffectsManager.state.collectAsState()
+    val smooth = rememberSmoothPosition(positionMs, isPlaying, if (effects.premium) effects.speed else 1f)
     val lyricPosition = remember(controls.offsetMs) {
         derivedStateOf { smooth.value + controls.offsetMs + 150L }
     }

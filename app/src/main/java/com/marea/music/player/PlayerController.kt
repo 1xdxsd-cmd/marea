@@ -94,6 +94,7 @@ class PlayerController(
 
     init {
         EqualizerManager.init(context)
+        AudioEffectsManager.init(context)
         connectController()
         startProgressTicker()
     }
@@ -336,6 +337,7 @@ class PlayerController(
     /** Lo actualiza la app según la suscripción de la cuenta. */
     fun setPremium(value: Boolean) {
         EqualizerManager.setPremium(value)
+        AudioEffectsManager.setPremium(value)
         if (premium == value) return
         premium = value
         _uiState.update { it.copy(isPremium = value) }
@@ -404,6 +406,7 @@ class PlayerController(
         trackFade = 1f
         endFadeStarted = false
         applyVolume()
+        AudioEffectsManager.setAdPlaying(true)
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -412,6 +415,7 @@ class PlayerController(
     private fun finishAd() {
         val next = indexAfterAd ?: currentIndex
         indexAfterAd = null
+        AudioEffectsManager.setAdPlaying(false)
         _uiState.update { it.copy(isAd = false) }
         currentIndex = next
         playAtIndex(next, countForAds = false)

@@ -70,6 +70,7 @@ import com.marea.music.ui.MareaViewModel
 import com.marea.music.ui.components.AddToPlaylistDialog
 import com.marea.music.ui.components.ArtistSheet
 import com.marea.music.ui.components.CreatePlaylistDialog
+import com.marea.music.ui.components.EffectsSheet
 import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
 import com.marea.music.ui.components.LyricsControls
@@ -122,6 +123,7 @@ class MainActivity : ComponentActivity() {
                     var showCreatePlaylist by remember { mutableStateOf(false) }
                     var showEqualizer by remember { mutableStateOf(false) }
                     var showSleepTimer by remember { mutableStateOf(false) }
+                    var showEffects by remember { mutableStateOf(false) }
 
                     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -310,8 +312,13 @@ class MainActivity : ComponentActivity() {
                                 onAdjustOffset = viewModel::adjustLyricsOffset,
                                 onResetOffset = viewModel::resetLyricsOffset,
                                 onToggleTranslation = viewModel::toggleLyricsTranslation
-                            )
+                            ),
+                            onOpenEffects = { showEffects = true }
                         )
+                    }
+
+                    if (showEffects) {
+                        EffectsSheet(onDismiss = { showEffects = false })
                     }
 
                     if (showEqualizer) {

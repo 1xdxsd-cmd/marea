@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -50,6 +51,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marea.music.domain.model.LyricsResult
 import com.marea.music.domain.model.TrackItem
+import com.marea.music.player.AudioEffectsManager
 import com.marea.music.player.PlaybackUiState
 import com.marea.music.player.RepeatMode
 import com.marea.music.ui.theme.MareaAccent
@@ -95,7 +98,8 @@ fun FullPlayerSheet(
     onOpenSleepTimer: () -> Unit = {},
     onSwipeNext: () -> Boolean = { false },
     onSwipePrevious: () -> Boolean = { false },
-    lyricsControls: LyricsControls = LyricsControls()
+    lyricsControls: LyricsControls = LyricsControls(),
+    onOpenEffects: () -> Unit = {}
 ) {
     val track = syncedTrack ?: playbackState.currentTrack ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -224,6 +228,15 @@ fun FullPlayerSheet(
                     }
                     }
                     if (!playbackState.isAd) {
+                        Spacer(Modifier.width(8.dp))
+                        val effects by AudioEffectsManager.state.collectAsState()
+                        GlassIconButton(
+                            icon = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Efectos",
+                            onClick = onOpenEffects,
+                            active = effects.premium && effects.anyActive,
+                            tint = if (effects.premium && effects.anyActive) MareaCyan else MareaText
+                        )
                         Spacer(Modifier.width(8.dp))
                         GlassIconButton(
                             icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
