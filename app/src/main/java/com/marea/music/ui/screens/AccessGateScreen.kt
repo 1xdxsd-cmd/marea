@@ -1,5 +1,19 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.marea.music.ui.screens
 
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -313,9 +327,19 @@ private fun LoginScreen(
 fun SubscriptionScreen(
     access: AccessRepository,
     state: AccessState.SignedIn,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actions: AccountActions = AccountActions()
 ) {
     val scope = rememberCoroutineScope()
+    val subscriptionRequester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var showBackup by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(actions.onExportBackup) }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(actions.onImportBackup) }
     val focus = LocalFocusManager.current
     var code by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -390,9 +414,74 @@ fun SubscriptionScreen(
             if (state.hasAccess) NeonTag("Premium") else NeonTag("Gratis", color = MareaTextSecondary)
         }
 
+        // Tarjetas de vidrio en cuadrícula, como los Ajustes de Square.
+        Spacer(Modifier.height(18.dp))
+        com.marea.music.ui.components.GlassTileGrid(
+            tiles = listOf(
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.WorkspacePremium,
+                    title = "Suscripción",
+                    subtitle = if (sub?.active == true) "Plan ${sub.planLabel} activo" else "Plan gratis · activa tu código",
+                    color = MareaCyan,
+                    active = sub?.active == true,
+                    onClick = { scope.launch { subscriptionRequester.bringIntoView() } }
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Ecualizador",
+                    subtitle = "Una curva para tu música y tus audífonos",
+                    color = MareaAccent,
+                    onClick = actions.onOpenEqualizer
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Efectos",
+                    subtitle = "Velocidad, tono, reverb, karaoke y más",
+                    color = com.marea.music.ui.theme.MareaViolet,
+                    onClick = actions.onOpenEffects
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.Bedtime,
+                    title = "Temporizador",
+                    subtitle = "Detén la música mientras te duermes",
+                    color = Color(0xFF7FA8FF),
+                    onClick = actions.onOpenSleepTimer
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.Download,
+                    title = "Descargas",
+                    subtitle = "Lo que tienes para escuchar sin internet",
+                    color = Color(0xFF4FD1A5),
+                    onClick = actions.onOpenDownloads
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.Backup,
+                    title = "Respaldo",
+                    subtitle = "Guarda o recupera playlists e historial",
+                    color = Color(0xFFFFB86B),
+                    onClick = { showBackup = true }
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.SystemUpdate,
+                    title = "Actualizaciones",
+                    subtitle = "Versión ${actions.appVersion} · buscar ahora",
+                    color = MareaCyan,
+                    onClick = actions.onCheckUpdates
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.Info,
+                    title = "Acerca de",
+                    subtitle = "Marea, créditos y licencias",
+                    color = MareaTextSecondary,
+                    onClick = { showAbout = true }
+                )
+            )
+        )
+
         Spacer(Modifier.height(28.dp))
         Text(
             text = "Suscripción",
+            modifier = Modifier.bringIntoViewRequester(subscriptionRequester),
             color = MareaText,
             fontSize = 22.sp,
             fontFamily = BricolageGrotesque,
@@ -531,6 +620,54 @@ fun SubscriptionScreen(
             shape = RoundedCornerShape(25.dp)
         ) {
             Text("Cerrar sesión", color = MareaText, fontWeight = FontWeight.Bold)
+        }
+        if (showBackup) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showBackup = false },
+                containerColor = Color(0xFF0E1C27),
+                icon = { Icon(Icons.Rounded.Backup, contentDescription = null, tint = MareaCyan) },
+                title = { Text("Respaldo", color = MareaText, fontWeight = FontWeight.ExtraBold) },
+                text = {
+                    Text(
+                        "Guarda tus playlists, tu historial y tus ajustes de sonido en un archivo para no " +
+                            "perderlos al cambiar de teléfono.",
+                        color = MareaTextSecondary
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showBackup = false
+                        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                        exportLauncher.launch("marea-respaldo-$date.json")
+                    }) { Text("Guardar respaldo", color = MareaCyan, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showBackup = false
+                        importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                    }) { Text("Importar", color = MareaText) }
+                }
+            )
+        }
+        if (showAbout) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showAbout = false },
+                containerColor = Color(0xFF0E1C27),
+                title = { Text("Marea ${actions.appVersion}", color = MareaText, fontWeight = FontWeight.ExtraBold) },
+                text = {
+                    Text(
+                        "App creada por Anthony Mendivil.\n\n" +
+                            "Software libre bajo GPL-3.0. Incluye ideas y código de Square (Lelonio), " +
+                            "Apolo Music, Sonora, AURA Music y el vidrio líquido de Kyant0/backdrop (Apache-2.0).",
+                        color = MareaTextSecondary
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { showAbout = false }) {
+                        Text("Listo", color = MareaCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
         }
         // Espacio para que la barra flotante y el mini reproductor no tapen el botón.
         Spacer(Modifier.height(com.marea.music.ui.components.LocalBottomInset.current))
@@ -759,3 +896,15 @@ private fun PlansList(access: AccessRepository) {
         style = MaterialTheme.typography.bodySmall
     )
 }
+
+/** Lo que pueden abrir las tarjetas de Cuenta (las conecta MainActivity). */
+data class AccountActions(
+    val appVersion: String = "",
+    val onOpenEqualizer: () -> Unit = {},
+    val onOpenEffects: () -> Unit = {},
+    val onOpenSleepTimer: () -> Unit = {},
+    val onOpenDownloads: () -> Unit = {},
+    val onCheckUpdates: () -> Unit = {},
+    val onExportBackup: (android.net.Uri) -> Unit = {},
+    val onImportBackup: (android.net.Uri) -> Unit = {}
+)

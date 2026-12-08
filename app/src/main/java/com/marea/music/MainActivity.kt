@@ -480,7 +480,27 @@ class MainActivity : ComponentActivity() {
                                 4 -> (accessState as? AccessState.SignedIn)?.let { signedIn ->
                                     SubscriptionScreen(
                                         access = container.accessRepository,
-                                        state = signedIn
+                                        state = signedIn,
+                                        actions = com.marea.music.ui.screens.AccountActions(
+                                            appVersion = BuildConfig.VERSION_NAME,
+                                            onOpenEqualizer = { showEqualizer = true },
+                                            onOpenEffects = { showEffects = true },
+                                            onOpenSleepTimer = { showSleepTimer = true },
+                                            onOpenDownloads = { selectedTab = 2 },
+                                            onCheckUpdates = {
+                                                updateAttempted.clear()
+                                                barScope.launch {
+                                                    val update = container.updateChecker.check()
+                                                    if (update == null) {
+                                                        snackbarHostState.showSnackbar("Ya tienes la versión más reciente de Marea.")
+                                                    } else {
+                                                        resumeTick.intValue++
+                                                    }
+                                                }
+                                            },
+                                            onExportBackup = viewModel::exportBackup,
+                                            onImportBackup = viewModel::importBackup
+                                        )
                                     )
                                 }
                             }
