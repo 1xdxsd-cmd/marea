@@ -82,12 +82,13 @@ fun MeshGradientBackground(accent: Color, modifier: Modifier = Modifier, intensi
     )
     Box(
         modifier = modifier.drawBehind {
+            if (size.minDimension <= 1f) return@drawBehind
             val phase = if (still) 0.6f else t
             colors.forEachIndexed { i, color ->
                 val speed = 1f + i * 0.37f
                 val cx = size.width * (0.5f + 0.38f * cos(phase * speed + i * 1.7f))
                 val cy = size.height * (0.45f + 0.36f * sin(phase * (speed * 0.8f) + i * 2.3f))
-                val radius = size.maxDimension * (0.55f + 0.1f * sin(phase + i))
+                val radius = (size.maxDimension * (0.55f + 0.1f * sin(phase + i))).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(color.copy(alpha = 0.38f * intensity), color.copy(alpha = 0.12f * intensity), Color.Transparent),

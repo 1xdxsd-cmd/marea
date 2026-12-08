@@ -21,6 +21,7 @@ class MareaApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.marea.music.core.CrashLog.install(this)
         NewPipe.init(OkHttpDownloader.getInstance(), Localization("es", "ES"))
         createNotificationChannels()
         container = AppContainer(this)

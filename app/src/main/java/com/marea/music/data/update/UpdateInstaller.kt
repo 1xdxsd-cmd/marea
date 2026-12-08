@@ -22,7 +22,28 @@ import java.io.File
  */
 object UpdateInstaller {
 
-    enum class Result { STARTED, NEEDS_PERMISSION, FAILED }
+    enum class Result { STARTED, NEEDS_PERMISSION, FAILED, SKIPPED }
+
+    private const val PREFS = "marea_update"
+    private const val RETRY_MS = 6L * 60 * 60 * 1000
+
+    /**
+     * ¿Se puede intentar esa versión? Una sola vez cada 6 horas por versión, guardado en disco:
+     * así, aunque el servidor anuncie mal un número, la app nunca se reinstala en bucle al abrir.
+     */
+    fun mayTry(context: Context, versionCode: Int): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val lastCode = prefs.getInt("last_code", -1)
+        val lastAt = prefs.getLong("last_at", 0L)
+        return !(lastCode == versionCode && System.currentTimeMillis() - lastAt < RETRY_MS)
+    }
+
+    private fun markTried(context: Context, versionCode: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("last_code", versionCode)
+            .putLong("last_at", System.currentTimeMillis())
+            .apply()
+    }
 
     /** El usuario ya permitió que Marea instale apps ("Instalar apps desconocidas"). */
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
@@ -37,9 +58,22 @@ object UpdateInstaller {
     suspend fun downloadAndInstall(context: Context, http: OkHttpClient, update: AppUpdate): Result =
         withContext(Dispatchers.IO) {
             if (!canInstall(context)) return@withContext Result.NEEDS_PERMISSION
+            if (!mayTry(context, update.versionCode)) return@withContext Result.SKIPPED
+            markTried(context, update.versionCode)
             runCatching {
                 val file = download(context, http, update) ?: return@runCatching Result.FAILED
-                install(context, file, update.versionCode)
+                // Se mira la versión DENTRO del APK descargado: si no es más nueva que la instalada,
+                // no se instala (reinstalar la misma cerraría la app cada vez que se abre).
+                val info = context.packageManager.getPackageArchiveInfo(file.path, 0)
+                val realCode = info?.longVersionCode ?: -1L
+                if (info == null || info.packageName != context.packageName ||
+                    realCode <= com.marea.music.BuildConfig.VERSION_CODE.toLong()
+                ) {
+                    Log.w(TAG, "APK del servidor no es más nuevo (trae $realCode, instalada ${com.marea.music.BuildConfig.VERSION_CODE})")
+                    file.delete()
+                    return@runCatching Result.SKIPPED
+                }
+                install(context, file, realCode.toInt())
                 Result.STARTED
             }.getOrElse {
                 Log.w(TAG, "No se pudo actualizar: ${it.message}")

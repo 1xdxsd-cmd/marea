@@ -1,5 +1,8 @@
 package com.marea.music
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -228,8 +231,11 @@ class MainActivity : ComponentActivity() {
                     // instala solo. Solo la primera vez hace falta permitir "Instalar apps".
                     var needsInstallPermission by remember { mutableStateOf<com.marea.music.data.update.AppUpdate?>(null) }
                     LaunchedEffect(resumeTick.intValue) {
+                        // Si la app se cerró por un error la vez pasada, no se actualiza en esta apertura.
+                        if (com.marea.music.core.CrashLog.crashedLastTime(this@MainActivity)) return@LaunchedEffect
                         val update = container.updateChecker.check() ?: return@LaunchedEffect
                         if (update.versionCode in updateAttempted) return@LaunchedEffect
+                        if (!com.marea.music.data.update.UpdateInstaller.mayTry(this@MainActivity, update.versionCode)) return@LaunchedEffect
                         if (!com.marea.music.data.update.UpdateInstaller.canInstall(this@MainActivity)) {
                             needsInstallPermission = update
                             return@LaunchedEffect
@@ -240,10 +246,55 @@ class MainActivity : ComponentActivity() {
                         val result = com.marea.music.data.update.UpdateInstaller.downloadAndInstall(
                             applicationContext, container.httpClient, update
                         )
+                        if (result == com.marea.music.data.update.UpdateInstaller.Result.SKIPPED) {
+                            return@LaunchedEffect
+                        }
                         if (result == com.marea.music.data.update.UpdateInstaller.Result.FAILED) {
                             snackbarHostState.showSnackbar("No se pudo descargar la actualización. Se intentará más tarde.")
                             updateAttempted -= update.versionCode
                         }
+                    }
+                    // Si la app se cerró por un error, se muestra aquí para copiarlo y enviarlo.
+                    var crashText by remember { mutableStateOf(com.marea.music.core.CrashLog.pending(this@MainActivity)) }
+                    crashText?.let { text ->
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        val dismiss = {
+                            com.marea.music.core.CrashLog.clear(this@MainActivity)
+                            crashText = null
+                        }
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = dismiss,
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF0E1C27),
+                            title = { Text("Marea se cerró la vez pasada", color = MareaText) },
+                            text = {
+                                androidx.compose.foundation.layout.Column(
+                                    Modifier
+                                        .heightIn(max = 360.dp)
+                                        .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                                ) {
+                                    Text(
+                                        "Copia este detalle y mándaselo al creador para arreglarlo:",
+                                        color = MareaText
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text,
+                                        color = androidx.compose.ui.graphics.Color(0xFF9FB4C4),
+                                        fontSize = 11.sp,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                    dismiss()
+                                }) { Text("Copiar y cerrar") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = dismiss) { Text("Cerrar") }
+                            }
+                        )
                     }
                     needsInstallPermission?.let { update ->
                         androidx.compose.material3.AlertDialog(
