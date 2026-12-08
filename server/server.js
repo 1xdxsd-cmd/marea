@@ -67,6 +67,28 @@ const appUser = (req) => {
 
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
+// Versión más reciente del APK, para el aviso de actualización dentro de la app.
+// Se lee de public/site/config.js (version, versionCode, apkUrl, notes).
+app.get('/v1/app-version', (_req, res) => {
+  try {
+    const text = require('fs').readFileSync(path.join(__dirname, 'public', 'site', 'config.js'), 'utf8');
+    const pick = (key) => {
+      const m = text.match(new RegExp('\\b' + key + '\\s*:\\s*(?:\'([^\']*)\'|"([^"]*)"|(\\d+))'));
+      return m ? (m[1] ?? m[2] ?? m[3]) : null;
+    };
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json({
+      ok: true,
+      version: pick('version') || '',
+      versionCode: Number(pick('versionCode') || 0),
+      apkUrl: pick('apkUrl') || '/downloads/marea.apk',
+      notes: pick('notes') || '',
+    });
+  } catch (_e) {
+    res.json({ ok: false });
+  }
+});
+
 // Planes disponibles con precio (los muestra la app en el plan gratis).
 app.get('/v1/plans', (_req, res) => res.json({ ok: true, plans: d.publicPlans() }));
 

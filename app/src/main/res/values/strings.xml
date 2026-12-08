@@ -4,4 +4,7 @@
     <string name="download_channel_desc">Progreso de descargas de canciones y playlists</string>
     <string name="playback_channel_name">Reproducción de música</string>
     <string name="playback_channel_desc">Controles de reproducción de Marea</string>
+    <string name="widget_description">Lo que suena en Marea, con play, siguiente y anterior</string>
+    <string name="widget_idle_title">Marea</string>
+    <string name="widget_idle_subtitle">Toca para abrir y elegir música</string>
 </resources>

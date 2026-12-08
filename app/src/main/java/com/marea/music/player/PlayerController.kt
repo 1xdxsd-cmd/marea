@@ -459,18 +459,7 @@ class PlayerController(
                 // En el reintento se pide audio en línea con un enlace nuevo: si falló el archivo
                 // descargado, probablemente está dañado.
                 val playableUri = resolvePlayableUri(track, preferStream = isRetry)
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.cleanTitle.ifBlank { track.title })
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album.ifBlank { null })
-                    .setArtworkUri(track.bestCoverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(playableUri)
-                    .setMediaMetadata(metadata)
-                    .build()
+                val mediaItem = mediaItemFor(track, playableUri)
 
                 val controller = mediaController ?: return@launch
                 if (wasPlaying) fadeJob?.join()
@@ -491,6 +480,54 @@ class PlayerController(
                 handlePlaybackFailure(reason = e.message, resumeAtMs = startAtMs)
             }
         }
+    }
+
+    private fun mediaItemFor(track: TrackItem, uri: Uri): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.cleanTitle.ifBlank { track.title })
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album.ifBlank { null })
+            .setArtworkUri(track.bestCoverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /**
+     * Android Auto (u otro control externo) pidió [track] de [queue]: se deja lista la cola de
+     * Marea y se devuelve la canción con su audio para que la sesión la ponga en el reproductor.
+     * Siguiente/anterior siguen pasando por la cola de Marea.
+     */
+    suspend fun prepareExternal(track: TrackItem, queue: List<TrackItem>): MediaItem {
+        playJob?.cancel()
+        prefetchJob?.cancel()
+        fadeJob?.cancel()
+        retriedTrackId = null
+        originalQueue = queue.ifEmpty { listOf(track) }
+        activeQueue = originalQueue
+        currentIndex = activeQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        _uiState.update {
+            it.copy(
+                currentTrack = track,
+                queue = activeQueue,
+                isAd = false,
+                isBuffering = true,
+                positionMs = 0L,
+                durationMs = track.durationSeconds * 1000L,
+                errorMessage = null
+            )
+        }
+        AudioEffectsManager.setAdPlaying(false)
+        val uri = resolvePlayableUri(track)
+        trackFade = 1f
+        endFadeStarted = false
+        applyVolume()
+        history?.record(track)
+        prefetchNextTrack()
+        return mediaItemFor(track, uri)
     }
 
     /**

@@ -5,7 +5,14 @@ window.MAREA_SITE = {
   apkUrl: '/downloads/marea.apk',
 
   // Versión que se muestra junto al botón de descarga.
-  version: '0.1.0',
+  version: '0.2.0',
+
+  // Número de versión del APK (versionCode). Si es mayor que el de la app instalada, la app
+  // avisa que hay una versión nueva. Súbelo cada vez que subas un marea.apk nuevo.
+  versionCode: 2,
+
+  // Novedades que muestra el aviso dentro de la app (opcional).
+  notes: 'Temporizador para dormir, letras palabra por palabra, efectos de sonido, widget y Android Auto.',
 
   // Opcional: enlace para "Hablar con mi proveedor" (WhatsApp, Instagram, correo...).
   // Ejemplo: 'https://wa.me/5215512345678'. Si lo dejas vacío, el botón no aparece.

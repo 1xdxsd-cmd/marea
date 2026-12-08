@@ -19,15 +19,35 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.common.MediaItem
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.guava.future
 import com.marea.music.MainActivity
 import com.marea.music.MareaApp
 import com.marea.music.core.network.OkHttpDownloader
 
-class MareaPlaybackService : MediaSessionService() {
+/**
+ * Servicio de reproducción. Es una biblioteca de medios (MediaLibraryService) para que Android
+ * Auto pueda navegar Escuchado recientemente, Tu top, Descargas y Playlists.
+ */
+@OptIn(UnstableApi::class)
+class MareaPlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val container get() = (application as MareaApp).container
+    private val autoLibrary by lazy { AutoLibrary(container) }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -129,9 +149,54 @@ class MareaPlaybackService : MediaSessionService() {
             }
         }
 
-        mediaSession = MediaSession.Builder(this, sessionPlayer)
+        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, libraryCallback)
             .setSessionActivity(sessionActivityIntent)
             .build()
+    }
+
+    /** Árbol para Android Auto y reproducción de lo que se toque ahí. */
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(autoLibrary.root(), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
+            val all = runCatching { autoLibrary.children(parentId) }.getOrDefault(emptyList())
+            val from = (page * pageSize).coerceAtMost(all.size)
+            val to = (from + pageSize).coerceAtMost(all.size)
+            LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // La propia app ya manda la canción con su audio: pasa tal cual.
+            if (controller.packageName == packageName) {
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull()
+                ?: return Futures.immediateFailedFuture(IllegalArgumentException("Nada que reproducir"))
+            return serviceScope.future {
+                val (track, queue) = autoLibrary.resolve(requested.mediaId)
+                    ?: throw IllegalArgumentException("Canción no encontrada")
+                val item = container.playerController.prepareExternal(track, queue)
+                MediaSession.MediaItemsWithStartPosition(listOf(item), 0, 0L)
+            }
+        }
     }
 
     private companion object {
@@ -143,11 +208,12 @@ class MareaPlaybackService : MediaSessionService() {
         )
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         EqualizerManager.release()
         AudioEffectsManager.release()
         mediaSession?.run {

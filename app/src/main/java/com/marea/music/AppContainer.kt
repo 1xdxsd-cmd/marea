@@ -32,4 +32,10 @@ class AppContainer(context: Context) {
     val playerController = PlayerController(appContext, extractorRepo, listeningHistory)
     val accessRepository = AccessRepository(appContext, httpClient, BuildConfig.ACCESS_SERVER_URL)
     val accessMonitor = AccessMonitor(accessRepository, playerController).also { it.start() }
+    val updateChecker = com.marea.music.data.update.UpdateChecker(httpClient, BuildConfig.ACCESS_SERVER_URL)
+
+    init {
+        // El widget de pantalla de inicio sigue a lo que suena.
+        com.marea.music.widget.MareaWidget.bind(appContext, playerController)
+    }
 }

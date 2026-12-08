@@ -167,6 +167,43 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Aviso de versión nueva (lo controla el servidor de Marea).
+                    var availableUpdate by remember { mutableStateOf<com.marea.music.data.update.AppUpdate?>(null) }
+                    LaunchedEffect(Unit) {
+                        val update = container.updateChecker.check() ?: return@LaunchedEffect
+                        val prefs = getSharedPreferences("marea_update", MODE_PRIVATE)
+                        if (prefs.getInt("dismissed", 0) < update.versionCode) availableUpdate = update
+                    }
+                    availableUpdate?.let { update ->
+                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { availableUpdate = null },
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF0E1C27),
+                            title = {
+                                Text(
+                                    "Nueva versión de Marea ${update.version}",
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
+                                )
+                            },
+                            text = {
+                                Text(update.notes.ifBlank { "Descarga la versión nueva para tener las últimas mejoras." })
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    availableUpdate = null
+                                    runCatching { uriHandler.openUri(update.apkUrl) }
+                                }) { Text("Descargar") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    getSharedPreferences("marea_update", MODE_PRIVATE).edit()
+                                        .putInt("dismissed", update.versionCode).apply()
+                                    availableUpdate = null
+                                }) { Text("Después") }
+                            }
+                        )
+                    }
+
                     LaunchedEffect(uiMessage) {
                         uiMessage?.let { msg ->
                             snackbarHostState.showSnackbar(msg)

@@ -13,8 +13,8 @@ android {
         applicationId = "com.marea.music"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-mvp"
+        versionCode = 2
+        versionName = "0.2.0"
 
         // URL HTTPS de tu servidor de acceso (carpeta /server). Define MAREA_ACCESS_URL en
         // gradle.properties, con -PMAREA_ACCESS_URL=... o como variable de entorno.
