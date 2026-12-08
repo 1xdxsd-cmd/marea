@@ -85,6 +85,7 @@ import com.marea.music.ui.components.LocalBottomInset
 import com.marea.music.ui.components.LocalFrostSource
 import com.marea.music.ui.components.frostSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.marea.music.ui.glass.backdrop.backdrops.layerBackdrop
 import com.marea.music.ui.components.LiquidTabBar
 import com.marea.music.ui.components.MiniPlayer
 import com.marea.music.ui.components.QueueSheet
@@ -138,19 +139,34 @@ class MainActivity : ComponentActivity() {
                     var showFullPlayer by remember { mutableStateOf(false) }
                     // Contenido que el vidrio de la barra y el mini reproductor muestra difuminado.
                     val frostSource = remember { FrostSource() }
-                    // Barra encogida al desplazar hacia abajo (estilo Square).
-                    var barCollapsed by remember { mutableStateOf(false) }
+                    // Plegado de la barra (0 abierta, 1 plegada) que maneja el desplazamiento.
+                    val barFold = remember { androidx.compose.animation.core.Animatable(0f) }
+                    val barFoldState = barFold.asState()
+                    val barScope = androidx.compose.runtime.rememberCoroutineScope()
+                    fun animateBar(target: Float) {
+                        if (barFold.targetValue == target) return
+                        barScope.launch {
+                            barFold.animateTo(
+                                target,
+                                androidx.compose.animation.core.tween(280, easing = com.marea.music.ui.components.MareaEasing.Drawer)
+                            )
+                        }
+                    }
+                    fun unfoldBar() = animateBar(0f)
                     val dockScroll = remember {
                         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                             override fun onPreScroll(
                                 available: androidx.compose.ui.geometry.Offset,
                                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
                             ): androidx.compose.ui.geometry.Offset {
-                                if (available.y < -8f) barCollapsed = true
-                                else if (available.y > 8f) barCollapsed = false
+                                if (available.y < -8f) animateBar(1f)
+                                else if (available.y > 8f) animateBar(0f)
                                 return androidx.compose.ui.geometry.Offset.Zero
                             }
                         }
+                    }
+                    // Lo que hay en pantalla, para que el vidrio de la barra lo refracte.
+                    val pageBackdrop = com.marea.music.ui.glass.backdrop.backdrops.rememberLayerBackdrop()
                     }
                     // Sube cada vez que se toca la pestaña en la que ya estás: la pantalla vuelve a su inicio.
                     var tabReselect by remember { mutableIntStateOf(0) }
@@ -291,57 +307,43 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         bottomBar = {
-                            // Como en Square: al bajar por una lista, la barra se encoge a
-                            // [pestaña] [mini reproductor] [buscar]; al subir vuelve a crecer.
-                            val collapsed = barCollapsed && playbackState.currentTrack != null
-                            androidx.compose.animation.AnimatedContent(
-                                targetState = collapsed,
-                                transitionSpec = {
-                                    (androidx.compose.animation.fadeIn(
-                                        androidx.compose.animation.core.tween(200, easing = com.marea.music.ui.components.MareaEasing.Out)
-                                    ) + androidx.compose.animation.scaleIn(
-                                        androidx.compose.animation.core.tween(220, easing = com.marea.music.ui.components.MareaEasing.Out),
-                                        initialScale = 0.96f
-                                    )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110))
+                            // Barra de Square en azul: vidrio líquido que refracta la página,
+                            // píldora que se arrastra, y se pliega al desplazar hacia abajo.
+                            // Pestañas de la cápsula: Inicio, Biblioteca, Podcasts y Cuenta;
+                            // Buscar es el círculo de la derecha.
+                            val capsuleTabs = remember { listOf(0, 2, 3, 4) }
+                            val capsuleIndex = capsuleTabs.indexOf(selectedTab).coerceAtLeast(0)
+                            com.marea.music.ui.components.MareaLiquidBar(
+                                destinations = capsuleTabs.map {
+                                    com.marea.music.ui.components.BarDestination(NAV_DESTINATIONS[it].label, NAV_DESTINATIONS[it].icon)
                                 },
-                                label = "dock"
-                            ) { isCollapsed ->
-                                if (isCollapsed) {
-                                    com.marea.music.ui.components.CompactDock(
-                                        tabIcon = NAV_DESTINATIONS[selectedTab].icon,
-                                        tabLabel = NAV_DESTINATIONS[selectedTab].label,
-                                        onTab = { barCollapsed = false },
-                                        onSearch = {
-                                            barCollapsed = false
-                                            selectedTab = 1
-                                        },
-                                        modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp)
-                                    ) {
-                                        MiniPlayer(
-                                            playbackState = playbackState,
-                                            onTogglePlayPause = viewModel::togglePlayPause,
-                                            onExpand = { showFullPlayer = true },
-                                            onSwipeNext = viewModel::playNext,
-                                            onSwipePrevious = viewModel::swipeToPrevious
-                                        )
-                                    }
-                                } else {
-                                    Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-                                        MiniPlayer(
-                                            playbackState = playbackState,
-                                            onTogglePlayPause = viewModel::togglePlayPause,
-                                            onExpand = { showFullPlayer = true },
-                                            onSwipeNext = viewModel::playNext,
-                                            onSwipePrevious = viewModel::swipeToPrevious
-                                        )
-                                        GlassNavBar(
-                                            selected = selectedTab,
-                                            onSelect = {
-                                                if (it == selectedTab) tabReselect++ else selectedTab = it
-                                            }
-                                        )
-                                    }
-                                }
+                                selected = capsuleIndex,
+                                onSelect = { i ->
+                                    val tab = capsuleTabs[i]
+                                    if (barFold.value > 0.5f) unfoldBar()
+                                    if (tab == selectedTab) tabReselect++ else selectedTab = tab
+                                },
+                                onSearch = {
+                                    unfoldBar()
+                                    if (selectedTab == 1) tabReselect++ else selectedTab = 1
+                                },
+                                fold = barFoldState,
+                                backdrop = pageBackdrop,
+                                accessoryVisible = playbackState.currentTrack != null,
+                                indicatorVisible = selectedTab != 1,
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                            ) {
+                                MiniPlayer(
+                                    playbackState = playbackState,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onExpand = { showFullPlayer = true },
+                                    onSwipeNext = viewModel::playNext,
+                                    onSwipePrevious = viewModel::swipeToPrevious,
+                                    edgeToEdge = true,
+                                    capsule = true
+                                )
                             }
                         }
                     ) { innerPadding ->
@@ -354,6 +356,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .frostSource(frostSource)
+                                .layerBackdrop(pageBackdrop)
                                 .nestedScroll(dockScroll)
                                 .padding(top = innerPadding.calculateTopPadding())
                         ) {

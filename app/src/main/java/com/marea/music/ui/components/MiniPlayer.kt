@@ -69,7 +69,11 @@ fun MiniPlayer(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
     onSwipeNext: () -> Boolean = { false },
-    onSwipePrevious: () -> Boolean = { false }
+    onSwipePrevious: () -> Boolean = { false },
+    /** Sin margen exterior (dentro de la barra plegable, que ya lo pone). */
+    edgeToEdge: Boolean = false,
+    /** Esquinas de cápsula, como el mini reproductor de Square. */
+    capsule: Boolean = false
 ) {
     val track = playbackState.currentTrack ?: return
     val offset = remember { Animatable(0f) }
@@ -89,12 +93,12 @@ fun MiniPlayer(
             )
         }
     }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = if (capsule) RoundedCornerShape(50) else RoundedCornerShape(22.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .then(if (edgeToEdge) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             .frosted(shape, tint = Glass.frostTint, fallback = Glass.fillStrong)
             .background(Glass.selected, shape)
             .border(1.dp, Glass.border, shape)
