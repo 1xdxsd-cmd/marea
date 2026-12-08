@@ -410,11 +410,16 @@ class MareaViewModel(
             val seedArtists = seeds.map { TitleCleaner.extractPrimaryArtist(it.artist).ifBlank { it.artist } }
                 .distinctBy { TitleCleaner.normalizeForMatching(it) }
                 .take(3)
-            val similar = seedArtists.map { artist ->
+            // Radio oficial de YouTube Music de tus 3 favoritas (Deezer si alguna no la tiene).
+            val similar = seeds.take(3).mapIndexed { i, seed ->
                 async {
-                    runCatching { container.recommendationEngine.similarArtistsTracks(artist, artists = 4, perArtist = 2) }
+                    runCatching { container.radioQueue.similarTo(seed, seeds, 8) }
                         .getOrDefault(emptyList())
-                        .ifEmpty { runCatching { container.radioQueue.similarTo(seeds.first(), seeds, 6) }.getOrDefault(emptyList()) }
+                        .ifEmpty {
+                            runCatching {
+                                container.recommendationEngine.similarArtistsTracks(seedArtists.getOrElse(i) { seed.artist }, artists = 4, perArtist = 2)
+                            }.getOrDefault(emptyList())
+                        }
                         .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
                 }
             }.awaitAll()
@@ -438,13 +443,14 @@ class MareaViewModel(
                 _uiMessage.value = "No encontramos canciones de $primary"
                 return@launch
             }
-            // Artistas parecidos de verdad (Deezer); si no hay, las relacionadas de YouTube.
-            val fromDeezer = runCatching {
+            // La radio oficial de YouTube Music de sus canciones (RadioQueue la pide primero);
+            // si no alcanza, artistas relacionados de Deezer.
+            val fromRadio = own.take(2).map { seed ->
+                async { runCatching { container.radioQueue.similarTo(seed, own, 15) }.getOrDefault(emptyList()) }
+            }.awaitAll().flatten()
+            val similar = (if (fromRadio.size >= 8) fromRadio else fromRadio + runCatching {
                 container.recommendationEngine.similarArtistsTracks(primary, artists = 8, perArtist = 2)
-            }.getOrDefault(emptyList())
-            val similar = (if (fromDeezer.size >= 6) fromDeezer else fromDeezer + own.take(2).map { seed ->
-                async { runCatching { container.radioQueue.similarTo(seed, own, 10) }.getOrDefault(emptyList()) }
-            }.awaitAll().flatten())
+            }.getOrDefault(emptyList()))
                 .filter { !TitleCleaner.isExplicitArtistMatch(primary, it.artist, it.title) }
                 .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
             // Dos del artista por cada una parecida.

@@ -59,7 +59,8 @@ class MareaPlaybackService : MediaLibraryService() {
 
         val cachedHttpFactory = CacheDataSource.Factory()
             .setCache(MareaMediaCache.getInstance(this))
-            .setUpstreamDataSourceFactory(httpFactory)
+            // Por pedazos, como Square: sin esto YouTube frena la descarga y al adelantar se traba.
+            .setUpstreamDataSourceFactory(ChunkedDataSource.Factory(httpFactory))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         // DefaultDataSource handles content:// and file:// locally while routing http/https
@@ -68,10 +69,12 @@ class MareaPlaybackService : MediaLibraryService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 35_000,
-                /* bufferForPlaybackMs = */ 350,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_200
+                // Más audio por adelantado (como Square) para no detenerse al adelantar o con
+                // la señal irregular; arranca igual de rápido.
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()

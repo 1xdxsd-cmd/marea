@@ -16,7 +16,8 @@ import kotlinx.coroutines.withContext
 class RadioQueue(
     private val extractorRepo: YouTubeExtractorRepository,
     private val dao: MareaDao,
-    private val engine: com.marea.music.data.recommend.RecommendationEngine? = null
+    private val engine: com.marea.music.data.recommend.RecommendationEngine? = null,
+    private val ytMusicRadio: com.marea.music.data.extractor.YouTubeMusicRadio? = null
 ) {
     suspend fun similarTo(
         seed: TrackItem,
@@ -30,6 +31,27 @@ class RadioQueue(
         val queuedKeys = alreadyQueued.map { key(it) }.toSet()
         val queuedTitles = alreadyQueued.map { titleKey(it) }.toSet()
         val seedTitle = titleKey(seed)
+
+        // 0) La radio oficial de YouTube Music ("Iniciar radio"), sin cuenta: la más acertada.
+        val seedUrl = seed.sourceUrl.ifBlank {
+            runCatching {
+                extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
+                    .firstOrNull()?.sourceUrl
+            }.getOrNull().orEmpty()
+        }
+        val seedVideo = com.marea.music.data.extractor.YouTubeMusicRadio.videoIdOf(seedUrl)
+        val fromYtMusic = if (ytMusicRadio != null && seedVideo != null) {
+            ytMusicRadio.radioFor(seedVideo)
+                .asSequence()
+                .filter { it.id !in queuedIds && key(it) !in queuedKeys }
+                .filter { !isSameSong(titleKey(it), seedTitle) && titleKey(it) !in queuedTitles }
+                .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
+                .distinctBy { com.marea.music.data.metadata.SongFilter.baseKey(it) }
+                .map { downloadedByKey[key(it)] ?: it }
+                .take(limit)
+                .toList()
+        } else emptyList()
+        if (fromYtMusic.size >= 5) return@withContext fromYtMusic
 
         // 1) Artistas parecidos de verdad (Deezer): canciones del mismo artista y de sus
         //    relacionados. Así "Los Picadientes" sigue con cumbia/banda, no con éxitos al azar.
@@ -58,12 +80,7 @@ class RadioQueue(
         if (fromArtists.size >= 5) return@withContext fromArtists
 
         // 2) Respaldo: relacionadas de YouTube Music.
-        val sourceUrl = seed.sourceUrl.ifBlank {
-            runCatching {
-                extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
-                    .firstOrNull()?.sourceUrl
-            }.getOrNull().orEmpty()
-        }
+        val sourceUrl = seedUrl
         val related = if (sourceUrl.isNotBlank()) {
             runCatching { extractorRepo.getRelatedTracks(sourceUrl) }.getOrDefault(emptyList())
         } else emptyList()
