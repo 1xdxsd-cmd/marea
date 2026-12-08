@@ -39,10 +39,12 @@ data class AudioEffectsState(
     /** Volumen parejo entre canciones (compresor + limitador del sistema). */
     val normalize: Boolean = false,
     /** El teléfono permite volumen parejo (Android 9+). */
-    val normalizeAvailable: Boolean = Build.VERSION.SDK_INT >= 28
+    val normalizeAvailable: Boolean = Build.VERSION.SDK_INT >= 28,
+    /** Saltar los silencios del principio, del final y entre partes (idea de Sonora). */
+    val skipSilence: Boolean = false
 ) {
     val anyActive: Boolean
-        get() = speed != 1f || semitones != 0 || reverb > 0f || karaoke > 0f || normalize
+        get() = speed != 1f || semitones != 0 || reverb > 0f || karaoke > 0f || normalize || skipSilence
 
     fun matches(preset: EffectPreset): Boolean =
         speed == preset.speed && semitones == preset.semitones &&
@@ -95,7 +97,8 @@ object AudioEffectsManager {
             semitones = p.getInt("semitones", 0),
             reverb = p.getFloat("reverb", 0f),
             karaoke = p.getFloat("karaoke", 0f),
-            normalize = p.getBoolean("normalize", false)
+            normalize = p.getBoolean("normalize", false),
+            skipSilence = p.getBoolean("skipSilence", false)
         )
     }
 
@@ -146,6 +149,7 @@ object AudioEffectsManager {
     fun setReverb(value: Float) = update { it.copy(reverb = value.coerceIn(0f, 1f)) }
     fun setKaraoke(value: Float) = update { it.copy(karaoke = value.coerceIn(0f, 1f)) }
     fun setNormalize(value: Boolean) = update { it.copy(normalize = value) }
+    fun setSkipSilence(value: Boolean) = update { it.copy(skipSilence = value) }
 
     fun usePreset(preset: EffectPreset) = update {
         it.copy(speed = preset.speed, semitones = preset.semitones, reverb = preset.reverb, karaoke = preset.karaoke)
@@ -160,6 +164,7 @@ object AudioEffectsManager {
             ?.putFloat("reverb", next.reverb)
             ?.putFloat("karaoke", next.karaoke)
             ?.putBoolean("normalize", next.normalize)
+            ?.putBoolean("skipSilence", next.skipSilence)
             ?.apply()
         applyAll()
     }
@@ -173,6 +178,7 @@ object AudioEffectsManager {
         val pitch = if (active) 2f.pow(s.semitones / 12f) else 1f
         runCatching { p.playbackParameters = PlaybackParameters(speed, pitch) }
         karaoke.amount = if (active) s.karaoke else 0f
+        runCatching { p.skipSilenceEnabled = active && s.skipSilence }
         applyReverb()
         applyNormalize()
     }

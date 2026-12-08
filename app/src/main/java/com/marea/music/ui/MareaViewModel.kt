@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -834,6 +835,37 @@ class MareaViewModel(
     /** Deslizar la portada a la derecha: siempre pasa a la canción anterior. */
     fun swipeToPrevious(): Boolean = container.playerController.playPrevious(restartFirst = false)
 
+    fun jumpToQueueIndex(index: Int) = container.playerController.jumpTo(index)
+    fun removeFromQueue(index: Int) = container.playerController.removeFromQueue(index)
+    fun setAutoRadio(enabled: Boolean) = container.playerController.setAutoRadio(enabled)
+
+    // --- Me gusta (una playlist propia llamada "Me gusta") ---
+
+    /** Ids de las canciones que te gustan. */
+    val likedIds: StateFlow<Set<String>> = localPlaylists
+        .map { lists -> lists.firstOrNull { it.name == LIKED_PLAYLIST }?.tracks?.map { it.id }?.toSet().orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun toggleLike(track: TrackItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val liked = dao.observePlaylistsWithTracks().first().firstOrNull { it.playlist.name == LIKED_PLAYLIST }
+            if (liked != null && liked.tracks.any { it.id == track.id }) {
+                dao.removeTrackFromPlaylist(liked.playlist.id, track.id)
+                _uiMessage.value = "Quitada de Me gusta"
+                return@launch
+            }
+            val playlistId = liked?.playlist?.id ?: dao.insertPlaylist(
+                PlaylistEntity(name = LIKED_PLAYLIST, coverUrl = track.bestCoverUrl, sourceUrl = null)
+            )
+            val trackToSave = resolveTrackIfNeeded(track) ?: track
+            dao.insertTrackIgnore(TrackEntity.fromDomain(trackToSave))
+            dao.insertPlaylistRefs(
+                listOf(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackToSave.id, position = 0))
+            )
+            _uiMessage.value = "Agregada a Me gusta"
+        }
+    }
+
     fun setSleepTimer(minutes: Int) = container.playerController.setSleepTimer(minutes)
     fun setSleepAtTrackEnd() = container.playerController.setSleepAtTrackEnd()
     fun cancelSleepTimer() = container.playerController.cancelSleepTimer()
@@ -907,6 +939,9 @@ class MareaViewModel(
     }
 
     companion object {
+        /** Nombre de la playlist de canciones que te gustan. */
+        const val LIKED_PLAYLIST = "Me gusta"
+
         const val PREMIUM_DOWNLOAD_MESSAGE =
             "Las descargas son de Premium. Activa tu plan en Cuenta para escuchar sin conexión."
 

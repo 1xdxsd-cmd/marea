@@ -32,6 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -99,7 +102,10 @@ fun FullPlayerSheet(
     onSwipeNext: () -> Boolean = { false },
     onSwipePrevious: () -> Boolean = { false },
     lyricsControls: LyricsControls = LyricsControls(),
-    onOpenEffects: () -> Unit = {}
+    onOpenEffects: () -> Unit = {},
+    isLiked: Boolean = false,
+    onToggleLike: (TrackItem) -> Unit = {},
+    onOpenQueue: () -> Unit = {}
 ) {
     val track = syncedTrack ?: playbackState.currentTrack ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -229,19 +235,19 @@ fun FullPlayerSheet(
                     }
                     if (!playbackState.isAd) {
                         Spacer(Modifier.width(8.dp))
-                        val effects by AudioEffectsManager.state.collectAsState()
-                        GlassIconButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Efectos",
-                            onClick = onOpenEffects,
-                            active = effects.premium && effects.anyActive,
-                            tint = if (effects.premium && effects.anyActive) MareaCyan else MareaText
+                        // Me gusta: el corazón late al marcarlo.
+                        val heartScale by animateFloatAsState(
+                            targetValue = if (isLiked) 1f else 0.92f,
+                            animationSpec = spring(dampingRatio = 0.35f, stiffness = 500f),
+                            label = "heart"
                         )
-                        Spacer(Modifier.width(8.dp))
                         GlassIconButton(
-                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "Agregar a playlist",
-                            onClick = { onAddToPlaylist(track) }
+                            icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isLiked) "Quitar de Me gusta" else "Me gusta",
+                            onClick = { onToggleLike(track) },
+                            active = isLiked,
+                            tint = if (isLiked) MareaCyan else MareaText,
+                            modifier = Modifier.graphicsLayer { scaleX = heartScale; scaleY = heartScale }
                         )
                         Spacer(Modifier.width(8.dp))
                         Box(
@@ -263,11 +269,13 @@ fun FullPlayerSheet(
 
                 Spacer(Modifier.height(18.dp))
 
-                GlowSeekBar(
+                WaveSeekBar(
                     positionMs = playbackState.positionMs,
                     durationMs = playbackState.durationMs,
+                    seed = track.id,
                     onSeek = onSeekTo,
-                    enabled = !playbackState.isAd
+                    enabled = !playbackState.isAd,
+                    isPlaying = playbackState.isPlaying
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -280,6 +288,37 @@ fun FullPlayerSheet(
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeatMode = onCycleRepeatMode
                 )
+
+                if (!playbackState.isAd) {
+                    Spacer(Modifier.height(20.dp))
+                    val effects by AudioEffectsManager.state.collectAsState()
+                    val upcoming = playbackState.queue.size -
+                        (playbackState.queue.indexOfFirst { it.id == track.id } + 1).coerceAtLeast(0)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PlayerPill(
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            label = if (upcoming > 0) "Cola · $upcoming" else "Cola",
+                            onClick = onOpenQueue,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlayerPill(
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "Efectos",
+                            onClick = onOpenEffects,
+                            active = effects.premium && effects.anyActive,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlayerPill(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            label = "Agregar",
+                            onClick = { onAddToPlaylist(track) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
 
                 Spacer(Modifier.height(28.dp))
 
@@ -480,6 +519,36 @@ private fun ToggleControl(
                 .then(if (active) Modifier.glow(MareaCyan, spread = 4.dp, alpha = 0.8f) else Modifier)
                 .clip(CircleShape)
                 .background(if (active) MareaCyan else Color.Transparent)
+        )
+    }
+}
+
+/** Botón de cristal con ícono y texto, en la fila bajo los controles (Cola, Efectos, Agregar). */
+@Composable
+private fun PlayerPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (active) Glass.selected else Glass.fill, shape)
+            .border(1.dp, Glass.border, shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = if (active) MareaCyan else MareaText, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            color = if (active) MareaCyan else MareaText,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1
         )
     }
 }

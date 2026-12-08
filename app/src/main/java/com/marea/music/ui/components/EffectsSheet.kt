@@ -206,11 +206,38 @@ private fun EffectsControls(state: AudioEffectsState) {
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Saltar silencios",
+                        color = MareaText,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        "Quita los silencios al inicio, al final y entre partes",
+                        color = MareaTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = state.skipSilence,
+                    onCheckedChange = AudioEffectsManager::setSkipSilence,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MareaOnAccent,
+                        checkedTrackColor = MareaAccent,
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.08f),
+                        uncheckedBorderColor = Color.White.copy(alpha = 0.2f)
+                    )
+                )
+            }
+
             if (state.anyActive) {
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = {
                     AudioEffectsManager.usePreset(AudioEffectsManager.PRESETS.first())
                     AudioEffectsManager.setNormalize(false)
+                    AudioEffectsManager.setSkipSilence(false)
                 }) {
                     Text("Quitar todos los efectos", color = MareaCyan, fontWeight = FontWeight.SemiBold)
                 }

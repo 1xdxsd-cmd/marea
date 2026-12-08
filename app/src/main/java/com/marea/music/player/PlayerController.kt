@@ -49,7 +49,11 @@ data class PlaybackUiState(
     /** Temporizador para dormir: momento (System.currentTimeMillis) en que se detiene la música. */
     val sleepEndsAtMs: Long? = null,
     /** Temporizador para dormir: detener al terminar la canción actual. */
-    val sleepAtTrackEnd: Boolean = false
+    val sleepAtTrackEnd: Boolean = false,
+    /** Radio infinita: al acabar la cola sigue con canciones parecidas. */
+    val autoRadio: Boolean = true,
+    /** Se están buscando canciones parecidas para seguir la cola. */
+    val isExtendingRadio: Boolean = false
 ) {
     val sleepTimerActive: Boolean get() = sleepEndsAtMs != null || sleepAtTrackEnd
 }
@@ -92,7 +96,12 @@ class PlayerController(
     /** Canciones seguidas que fallaron, para no saltar la cola entera sin fin. */
     private var consecutiveFailures = 0
 
+    // ---- Radio infinita ----
+    private val playerPrefs = context.getSharedPreferences("marea_player", Context.MODE_PRIVATE)
+    private var radioJob: Job? = null
+
     init {
+        _uiState.update { it.copy(autoRadio = playerPrefs.getBoolean("auto_radio", true)) }
         EqualizerManager.init(context)
         AudioEffectsManager.init(context)
         connectController()
@@ -162,6 +171,7 @@ class PlayerController(
     }
 
     fun playTrack(track: TrackItem, queue: List<TrackItem> = listOf(track)) {
+        cancelRadio()
         originalQueue = queue
         if (_uiState.value.shuffleEnabled && queue.size > 1) {
             val remaining = queue.filter { it.id != track.id }.shuffled()
@@ -240,6 +250,9 @@ class PlayerController(
                 if (currentIndex + 1 < activeQueue.size) {
                     currentIndex += 1
                     playAtIndex(currentIndex)
+                } else if (_uiState.value.autoRadio) {
+                    // Se acabó la cola: sigue con música parecida.
+                    extendWithRadio(playWhenReady = true)
                 } else {
                     _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }
                 }
@@ -279,6 +292,78 @@ class PlayerController(
         }
         playAtIndex(currentIndex)
         return true
+    }
+
+    // ---------- Cola ----------
+
+    /** Salta a la canción [index] de la cola (cuenta como un salto en el plan gratis). */
+    fun jumpTo(index: Int): Boolean {
+        if (index !in activeQueue.indices || index == currentIndex) return false
+        if (blockedByAd()) return false
+        if (!consumeFreeSkip()) return false
+        currentIndex = index
+        playAtIndex(index)
+        return true
+    }
+
+    /** Quita una canción de la cola (no la que suena). */
+    fun removeFromQueue(index: Int) {
+        if (index !in activeQueue.indices || index == currentIndex) return
+        val removed = activeQueue[index]
+        activeQueue = activeQueue.filterIndexed { i, _ -> i != index }
+        originalQueue = originalQueue.filter { it.id != removed.id }
+        if (index < currentIndex) currentIndex -= 1
+        if (indexAfterAd != null && index < indexAfterAd!!) indexAfterAd = indexAfterAd!! - 1
+        _uiState.update { it.copy(queue = activeQueue) }
+        prefetchNextTrack()
+    }
+
+    fun setAutoRadio(enabled: Boolean) {
+        playerPrefs.edit().putBoolean("auto_radio", enabled).apply()
+        _uiState.update { it.copy(autoRadio = enabled) }
+        if (enabled && currentIndex == activeQueue.lastIndex) extendWithRadio(playWhenReady = false)
+    }
+
+    /**
+     * Radio infinita: agrega a la cola canciones parecidas a la que suena (relacionadas de YouTube).
+     * Con [playWhenReady] además pasa a la primera nueva (la cola ya había terminado).
+     * Idea tomada de Sonora y AURA Music.
+     */
+    private fun extendWithRadio(playWhenReady: Boolean) {
+        if (radioJob?.isActive == true) return
+        val seed = activeQueue.getOrNull(currentIndex) ?: return
+        radioJob = scope.launch {
+            _uiState.update { it.copy(isExtendingRadio = true) }
+            val related = runCatching {
+                val url = seed.sourceUrl.ifBlank {
+                    extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
+                        .firstOrNull()?.sourceUrl.orEmpty()
+                }
+                if (url.isBlank()) emptyList() else extractorRepo.getRelatedTracks(url)
+            }.getOrDefault(emptyList())
+            val known = activeQueue.map { it.id }.toSet()
+            val fresh = related.filter { it.id !in known && (it.durationSeconds == 0L || it.durationSeconds in 60L..900L) }.take(RADIO_BATCH)
+            _uiState.update { it.copy(isExtendingRadio = false) }
+            if (fresh.isEmpty()) {
+                if (playWhenReady) _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }
+                return@launch
+            }
+            activeQueue = activeQueue + fresh
+            originalQueue = originalQueue + fresh
+            _uiState.update { it.copy(queue = activeQueue) }
+            if (playWhenReady) {
+                currentIndex += 1
+                playAtIndex(currentIndex)
+            } else {
+                prefetchNextTrack()
+            }
+        }
+    }
+
+    private fun cancelRadio() {
+        radioJob?.cancel()
+        radioJob = null
+        if (_uiState.value.isExtendingRadio) _uiState.update { it.copy(isExtendingRadio = false) }
     }
 
     private fun hasNextTrack(): Boolean =
@@ -473,6 +558,12 @@ class PlayerController(
                 fadeTrackTo(1f, FADE_IN_MS)
                 if (!isRetry) history?.record(track)
 
+                // Última de la cola: se buscan parecidas con tiempo para que "siguiente" ya funcione.
+                if (currentIndex == activeQueue.lastIndex && _uiState.value.autoRadio &&
+                    _uiState.value.repeatMode == RepeatMode.OFF
+                ) {
+                    extendWithRadio(playWhenReady = false)
+                }
                 prefetchNextTrack()
             } catch (e: CancellationException) {
                 throw e
@@ -502,6 +593,7 @@ class PlayerController(
      * Siguiente/anterior siguen pasando por la cola de Marea.
      */
     suspend fun prepareExternal(track: TrackItem, queue: List<TrackItem>): MediaItem {
+        cancelRadio()
         playJob?.cancel()
         prefetchJob?.cancel()
         fadeJob?.cancel()
@@ -767,6 +859,9 @@ class PlayerController(
 
         /** Canciones seguidas que pueden fallar antes de detenerse. */
         const val MAX_CONSECUTIVE_FAILURES = 4
+
+        /** Canciones que agrega la radio infinita cada vez. */
+        const val RADIO_BATCH = 15
 
         val AD_RESOURCES = intArrayOf(
             R.raw.marea_ad_1,

@@ -557,6 +557,112 @@ fun GlowSeekBar(
     }
 }
 
+/**
+ * Barra de progreso en forma de onda, distinta para cada canción ([seed] = id de la canción):
+ * lo que ya sonó en el degradado azul de Marea y lo que falta en cristal. Se toca o arrastra para
+ * saltar. Idea tomada de Sonora.
+ */
+@Composable
+fun WaveSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    seed: String,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isPlaying: Boolean = false
+) {
+    val duration = durationMs.coerceAtLeast(1L)
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val seek by rememberUpdatedState(onSeek)
+    val fraction = dragFraction ?: (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val shownMs = dragFraction?.let { (it * duration).toLong() } ?: positionMs
+    val bars = remember(seed) { waveHeights(seed, 46) }
+    // La onda respira un poco mientras suena.
+    val breathe by rememberInfiniteTransition(label = "wave").animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "waveBreathe"
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .then(
+                    if (enabled) Modifier
+                        .pointerInputTap(duration) { f -> seek((f * duration).toLong()) }
+                        .pointerInputDrag(
+                            key = duration,
+                            onDrag = { f -> dragFraction = f },
+                            onEnd = {
+                                dragFraction?.let { seek((it * duration).toLong()) }
+                                dragFraction = null
+                            }
+                        )
+                    else Modifier
+                )
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val count = bars.size
+                val gap = 3.dp.toPx()
+                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
+                val cy = size.height / 2f
+                val playedX = size.width * fraction
+                val played = Brush.horizontalGradient(listOf(MareaAccentDeep, MareaAccent, MareaCyan), 0f, size.width)
+                bars.forEachIndexed { i, h ->
+                    val x = i * (barW + gap)
+                    val isPlayed = x + barW / 2f <= playedX
+                    val scale = if (isPlaying && isPlayed) breathe else 1f
+                    val barH = (size.height * h * scale).coerceAtLeast(barW)
+                    val topLeft = Offset(x, cy - barH / 2f)
+                    val sz = androidx.compose.ui.geometry.Size(barW, barH)
+                    val radius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+                    if (isPlayed) {
+                        drawRoundRect(brush = played, topLeft = topLeft, size = sz, cornerRadius = radius)
+                    } else {
+                        drawRoundRect(color = Color.White.copy(alpha = 0.18f), topLeft = topLeft, size = sz, cornerRadius = radius)
+                    }
+                }
+                val haloR = 14.dp.toPx()
+                drawCircle(
+                    Brush.radialGradient(listOf(MareaCyan.copy(alpha = 0.5f), Color.Transparent), Offset(playedX, cy), haloR),
+                    haloR,
+                    Offset(playedX, cy)
+                )
+                drawCircle(Color.White, radius = (if (dragFraction != null) 8.dp else 6.dp).toPx(), center = Offset(playedX, cy))
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = formatDuration(shownMs / 1000L),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (dragFraction != null) MareaCyan else MareaTextSecondary
+            )
+            Text(
+                text = formatDuration(duration / 1000L),
+                style = MaterialTheme.typography.labelSmall,
+                color = MareaTextSecondary
+            )
+        }
+    }
+}
+
+/** Alturas (0.2–1) de la onda, siempre iguales para la misma canción y suavizadas. */
+private fun waveHeights(seed: String, count: Int): List<Float> {
+    val random = java.util.Random(seed.hashCode().toLong())
+    val raw = List(count) { 0.25f + random.nextFloat() * 0.75f }
+    return raw.mapIndexed { i, v ->
+        val prev = raw.getOrElse(i - 1) { v }
+        val next = raw.getOrElse(i + 1) { v }
+        // Más alta al centro de la canción, como el coro.
+        val shape = 0.75f + 0.25f * kotlin.math.sin(Math.PI.toFloat() * i / (count - 1))
+        ((prev + v * 2f + next) / 4f * shape).coerceIn(0.2f, 1f)
+    }
+}
+
 private fun Modifier.pointerInputTap(key: Any, onTap: (Float) -> Unit): Modifier =
     pointerInput(key) {
         detectTapGestures { offset -> onTap((offset.x / size.width).coerceIn(0f, 1f)) }

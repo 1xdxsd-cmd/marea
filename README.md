@@ -13,6 +13,11 @@ También puedes recibir actualizaciones automáticas en Android usando **Obtaini
 - **Descarga 1-Click y playlists (Premium):** descarga paralela por rangos HTTP en formato `.m4a` con cola en segundo plano (`WorkManager` + `Room`), cancelación/eliminación en cola e importación por enlace compatible (incluyendo *Compartir → Marea*).
 - **Portadas HD y validación PSNR:** enriquecimiento automático mediante APIs abiertas (iTunes Search, Deezer, MusicBrainz / Cover Art Archive) con filtro de calidad **PSNR >= 20 dB**, escritas en el archivo con `JAudiotagger`.
 - **Diseño cristal:** superficies translúcidas, portada difuminada de fondo en el reproductor, brillos azules y letra sincronizada.
+- **Reproductor fluido:** fundido entre canciones, temporizador para dormir, deslizar la portada o el mini reproductor para cambiar de canción, fondo con el color de la portada, barra de progreso en forma de onda, cola editable con **radio infinita** y reintento automático si una canción falla.
+- **Letras en vivo:** palabra por palabra (TTML / LRC mejorado), ajuste de sincronía ±0.1 s, traducción al idioma del teléfono, pausa instrumental animada y **compartir versos como imagen** para estados.
+- **Efectos (Premium):** velocidad y tono por separado, reverberación, karaoke (bajar la voz), volumen parejo, saltar silencios y preajustes como *Slowed + reverb* y *Nightcore*.
+- **Inicio y biblioteca:** tu mezcla de la mañana/tarde/noche, escuchado recientemente, top del mes, **Me gusta**, descarga de playlists completas con avance y respaldo en archivo de playlists, historial y ajustes.
+- **Fuera de la app:** widget de pantalla de inicio, **Android Auto** y aviso de versión nueva desde tu servidor.
 - **Playlists y vista por artista:** creación/gestión de playlists locales, filtro de canciones originales en búsqueda, vista estricta de artista (incluyendo colaboraciones explícitas) y recomendaciones personalizadas basadas en tu biblioteca (ListenBrainz Labs + Deezer + grafo de canciones relacionadas).
 
 ## Stack Técnico
@@ -41,6 +46,12 @@ Para generar APK `release` firmado, define las variables de entorno `MAREA_KEYST
 Este proyecto está licenciado bajo **GNU General Public License v3.0 (GPL-3.0)**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
 
 Marea parte de un proyecto open-source de [jsguaman](https://github.com/jsguaman), también bajo GPL-3.0.
+
+Ideas y código adaptado (con su crédito en cada archivo) de otros reproductores GPL-3.0:
+- [Square](https://github.com/Lelonio/Square) de Lelonio: lector TTML, traducción de letras, fuentes de letras, afinación de reverberación, karaoke y widget. Su vidrio usa [Kyant0/backdrop](https://github.com/Kyant0/backdrop) (Apache-2.0).
+- [Apolo Music](https://github.com/RicardoSync/Apolo-Music) de Ricardo García Escobedo: compartir letras como imagen, deslizar portada, mezclas por hora del día, respaldo y descargas por playlist.
+- [Sonora](https://github.com/IlsonApps/sonora) de IlsonApps: barra de progreso en forma de onda, radio infinita, cola y saltar silencios.
+- [AURA Music](https://github.com/respaldoperez348-rgb/AURA-MUSIC-ANDROID) de David Tineo: radio continua al terminar la cola y favoritos.
 
 Librerías y APIs open-source/abiertas utilizadas:
 - `NewPipeExtractor` (GPL-3.0)

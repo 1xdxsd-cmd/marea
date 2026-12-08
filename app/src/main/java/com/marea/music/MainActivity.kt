@@ -75,6 +75,7 @@ import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
 import com.marea.music.ui.components.LyricsControls
 import com.marea.music.ui.components.MiniPlayer
+import com.marea.music.ui.components.QueueSheet
 import com.marea.music.ui.components.SleepTimerSheet
 import com.marea.music.ui.screens.AccessGate
 import com.marea.music.ui.screens.HomeScreen
@@ -126,6 +127,8 @@ class MainActivity : ComponentActivity() {
                     var showEqualizer by remember { mutableStateOf(false) }
                     var showSleepTimer by remember { mutableStateOf(false) }
                     var showEffects by remember { mutableStateOf(false) }
+                    var showQueue by remember { mutableStateOf(false) }
+                    val likedIds by viewModel.likedIds.collectAsState()
 
                     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -366,7 +369,20 @@ class MainActivity : ComponentActivity() {
                                 onResetOffset = viewModel::resetLyricsOffset,
                                 onToggleTranslation = viewModel::toggleLyricsTranslation
                             ),
-                            onOpenEffects = { showEffects = true }
+                            onOpenEffects = { showEffects = true },
+                            isLiked = synced?.id?.let { it in likedIds } == true,
+                            onToggleLike = viewModel::toggleLike,
+                            onOpenQueue = { showQueue = true }
+                        )
+                    }
+
+                    if (showQueue) {
+                        QueueSheet(
+                            playbackState = playbackState,
+                            onJump = { viewModel.jumpToQueueIndex(it) },
+                            onRemove = viewModel::removeFromQueue,
+                            onAutoRadioChange = viewModel::setAutoRadio,
+                            onDismiss = { showQueue = false }
                         )
                     }
 
