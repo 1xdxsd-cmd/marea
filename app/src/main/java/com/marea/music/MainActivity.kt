@@ -73,6 +73,7 @@ import com.marea.music.ui.components.CreatePlaylistDialog
 import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
 import com.marea.music.ui.components.MiniPlayer
+import com.marea.music.ui.components.SleepTimerSheet
 import com.marea.music.ui.screens.AccessGate
 import com.marea.music.ui.screens.HomeScreen
 import com.marea.music.ui.screens.LibraryScreen
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     var trackForPlaylist by remember { mutableStateOf<TrackItem?>(null) }
                     var showCreatePlaylist by remember { mutableStateOf(false) }
                     var showEqualizer by remember { mutableStateOf(false) }
+                    var showSleepTimer by remember { mutableStateOf(false) }
 
                     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -181,7 +183,9 @@ class MainActivity : ComponentActivity() {
                                 MiniPlayer(
                                     playbackState = playbackState,
                                     onTogglePlayPause = viewModel::togglePlayPause,
-                                    onExpand = { showFullPlayer = true }
+                                    onExpand = { showFullPlayer = true },
+                                    onSwipeNext = viewModel::playNext,
+                                    onSwipePrevious = viewModel::swipeToPrevious
                                 )
                                 GlassNavBar(
                                     selected = selectedTab,
@@ -289,12 +293,25 @@ class MainActivity : ComponentActivity() {
                                 showFullPlayer = false
                                 viewModel.openArtistPage(artist)
                             },
-                            onOpenEqualizer = { showEqualizer = true }
+                            onOpenEqualizer = { showEqualizer = true },
+                            onOpenSleepTimer = { showSleepTimer = true },
+                            onSwipeNext = viewModel::playNext,
+                            onSwipePrevious = viewModel::swipeToPrevious
                         )
                     }
 
                     if (showEqualizer) {
                         EqualizerSheet(onDismiss = { showEqualizer = false })
+                    }
+
+                    if (showSleepTimer) {
+                        SleepTimerSheet(
+                            playbackState = playbackState,
+                            onSelectMinutes = viewModel::setSleepTimer,
+                            onSelectTrackEnd = viewModel::setSleepAtTrackEnd,
+                            onCancel = viewModel::cancelSleepTimer,
+                            onDismiss = { showSleepTimer = false }
+                        )
                     }
 
                     artistState?.let { currentArtist ->

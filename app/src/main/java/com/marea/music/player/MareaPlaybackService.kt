@@ -93,10 +93,21 @@ class MareaPlaybackService : MediaSessionService() {
 
             override fun hasNextMediaItem(): Boolean = true
             override fun hasPreviousMediaItem(): Boolean = true
-            override fun seekToNext() = queueController.playNext()
-            override fun seekToNextMediaItem() = queueController.playNext()
-            override fun seekToPrevious() = queueController.playPrevious()
-            override fun seekToPreviousMediaItem() = queueController.playPrevious()
+            override fun seekToNext() {
+                queueController.playNext()
+            }
+
+            override fun seekToNextMediaItem() {
+                queueController.playNext()
+            }
+
+            override fun seekToPrevious() {
+                queueController.playPrevious()
+            }
+
+            override fun seekToPreviousMediaItem() {
+                queueController.playPrevious()
+            }
         }
 
         mediaSession = MediaSession.Builder(this, sessionPlayer)

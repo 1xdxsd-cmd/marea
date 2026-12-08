@@ -158,25 +158,34 @@ fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
 
 /** La portada difuminada como fondo del reproductor. */
 @Composable
-fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier) {
+fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier, tint: Color = MareaAccent) {
     val context = LocalContext.current
     Box(modifier = modifier.fillMaxSize().background(MareaBg)) {
-        if (url.isNotBlank()) {
-            // En Android 12+ se difumina de verdad; en versiones anteriores la imagen pequeña
-            // ampliada ya se ve suave.
-            val request = remember(url) {
-                ImageRequest.Builder(context).data(url).size(if (Build.VERSION.SDK_INT >= 31) 200 else 24).build()
+        // Al cambiar de canción la portada difuminada se funde con la nueva en vez de cortar.
+        androidx.compose.animation.Crossfade(
+            targetState = url,
+            animationSpec = tween(durationMillis = 700),
+            label = "backdropCover"
+        ) { coverUrl ->
+            if (coverUrl.isNotBlank()) {
+                // En Android 12+ se difumina de verdad; en versiones anteriores la imagen pequeña
+                // ampliada ya se ve suave.
+                val request = remember(coverUrl) {
+                    ImageRequest.Builder(context).data(coverUrl).size(if (Build.VERSION.SDK_INT >= 31) 200 else 24).build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }
+                        .blur(70.dp)
+                        .alpha(0.75f)
+                )
+            } else {
+                Box(Modifier.fillMaxSize())
             }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }
-                    .blur(70.dp)
-                    .alpha(0.75f)
-            )
         }
         Box(
             modifier = Modifier
@@ -189,6 +198,7 @@ fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier) {
                     )
                 )
         )
+        // Luces del color de la portada (cambian suave entre canciones) sobre el azul de Marea.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,9 +206,16 @@ fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier) {
                     val c = Offset(size.width * 0.5f, size.height * 0.28f)
                     val r = size.width * 0.9f
                     drawCircle(
-                        Brush.radialGradient(listOf(MareaAccent.copy(alpha = 0.22f), Color.Transparent), c, r),
+                        Brush.radialGradient(listOf(tint.copy(alpha = 0.30f), Color.Transparent), c, r),
                         r,
                         c
+                    )
+                    val c2 = Offset(size.width * 0.1f, size.height * 0.85f)
+                    val r2 = size.width * 0.8f
+                    drawCircle(
+                        Brush.radialGradient(listOf(tint.copy(alpha = 0.14f), Color.Transparent), c2, r2),
+                        r2,
+                        c2
                     )
                 }
         )

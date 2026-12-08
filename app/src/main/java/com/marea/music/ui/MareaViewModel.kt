@@ -726,8 +726,15 @@ class MareaViewModel(
     }
 
     fun togglePlayPause() = container.playerController.togglePlayPause()
-    fun playNext() = container.playerController.playNext()
-    fun playPrevious() = container.playerController.playPrevious()
+    fun playNext(): Boolean = container.playerController.playNext()
+    fun playPrevious(): Boolean = container.playerController.playPrevious()
+
+    /** Deslizar la portada a la derecha: siempre pasa a la canción anterior. */
+    fun swipeToPrevious(): Boolean = container.playerController.playPrevious(restartFirst = false)
+
+    fun setSleepTimer(minutes: Int) = container.playerController.setSleepTimer(minutes)
+    fun setSleepAtTrackEnd() = container.playerController.setSleepAtTrackEnd()
+    fun cancelSleepTimer() = container.playerController.cancelSleepTimer()
     fun seekTo(posMs: Long) = container.playerController.seekTo(posMs)
     fun toggleShuffle() = container.playerController.toggleShuffle()
     fun cycleRepeatMode() = container.playerController.cycleRepeatMode()

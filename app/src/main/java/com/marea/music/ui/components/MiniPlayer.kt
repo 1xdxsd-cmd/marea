@@ -1,6 +1,23 @@
 package com.marea.music.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -43,9 +60,17 @@ fun MiniPlayer(
     playbackState: PlaybackUiState,
     onTogglePlayPause: () -> Unit,
     onExpand: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSwipeNext: () -> Boolean = { false },
+    onSwipePrevious: () -> Boolean = { false }
 ) {
     val track = playbackState.currentTrack ?: return
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val swipeNext by rememberUpdatedState(onSwipeNext)
+    val swipePrevious by rememberUpdatedState(onSwipePrevious)
+    var widthPx by remember { mutableFloatStateOf(1f) }
     val progress = if (playbackState.durationMs > 0) {
         (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -59,11 +84,44 @@ fun MiniPlayer(
             .background(Glass.fillStrong, shape)
             .background(Glass.selected, shape)
             .border(1.dp, Glass.border, shape)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .clickable(onClick = onExpand)
+            // Desliza a la izquierda para la siguiente y a la derecha para la anterior.
+            .pointerInput(playbackState.isAd) {
+                if (playbackState.isAd) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            val value = offset.value
+                            val threshold = widthPx * 0.3f
+                            if (abs(value) > threshold) {
+                                val toNext = value < 0
+                                offset.animateTo(if (toNext) -widthPx else widthPx, tween(150))
+                                val moved = if (toNext) swipeNext() else swipePrevious()
+                                if (moved) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    // La nueva canción entra por el lado contrario.
+                                    offset.snapTo(if (toNext) widthPx * 0.6f else -widthPx * 0.6f)
+                                }
+                            }
+                            offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 420f))
+                        }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        scope.launch { offset.snapTo(offset.value + amount) }
+                    }
+                )
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offset.value
+                    alpha = 1f - (abs(offset.value) / widthPx).coerceIn(0f, 0.8f)
+                }
                 .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

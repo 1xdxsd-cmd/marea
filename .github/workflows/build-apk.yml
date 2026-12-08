@@ -2,6 +2,7 @@ name: Build APK
 
 on:
   workflow_dispatch:   # se ejecuta a mano con el botón "Run workflow"
+  pull_request:        # y en cada PR, para comprobar que la app compila
 
 jobs:
   build:

@@ -13,6 +13,7 @@ import com.marea.music.R
 import com.marea.music.data.extractor.YouTubeExtractorRepository
 import com.marea.music.data.history.ListeningHistory
 import com.marea.music.domain.model.TrackItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,8 +45,14 @@ data class PlaybackUiState(
     /** Está sonando un anuncio (plan gratis). */
     val isAd: Boolean = false,
     /** Con Premium no hay anuncios, los saltos son ilimitados y hay ecualizador. */
-    val isPremium: Boolean = false
-)
+    val isPremium: Boolean = false,
+    /** Temporizador para dormir: momento (System.currentTimeMillis) en que se detiene la música. */
+    val sleepEndsAtMs: Long? = null,
+    /** Temporizador para dormir: detener al terminar la canción actual. */
+    val sleepAtTrackEnd: Boolean = false
+) {
+    val sleepTimerActive: Boolean get() = sleepEndsAtMs != null || sleepAtTrackEnd
+}
 
 class PlayerController(
     private val context: Context,
@@ -72,6 +79,19 @@ class PlayerController(
     /** Canción que sonará cuando termine el anuncio. */
     private var indexAfterAd: Int? = null
 
+    // ---- Volumen: fundido entre canciones × fundido del temporizador para dormir ----
+    private var trackFade = 1f
+    private var sleepFade = 1f
+    private var fadeJob: Job? = null
+    private var endFadeStarted = false
+    private var sleepJob: Job? = null
+
+    // ---- Recuperación cuando una canción falla ----
+    /** Canción que ya se reintentó una vez (con un enlace nuevo o en línea). */
+    private var retriedTrackId: String? = null
+    /** Canciones seguidas que fallaron, para no saltar la cola entera sin fin. */
+    private var consecutiveFailures = 0
+
     init {
         EqualizerManager.init(context)
         connectController()
@@ -93,6 +113,9 @@ class PlayerController(
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY && !_uiState.value.isAd) {
+                            consecutiveFailures = 0
+                        }
                         _uiState.update {
                             it.copy(
                                 isBuffering = playbackState == Player.STATE_BUFFERING,
@@ -109,13 +132,10 @@ class PlayerController(
                             finishAd()
                             return
                         }
-                        _uiState.update {
-                            it.copy(
-                                isBuffering = false,
-                                isPlaying = false,
-                                errorMessage = error.localizedMessage ?: "Error al reproducir el audio"
-                            )
-                        }
+                        handlePlaybackFailure(
+                            reason = error.localizedMessage,
+                            resumeAtMs = controller.currentPosition.coerceAtLeast(0L)
+                        )
                     }
                 })
             }
@@ -133,6 +153,7 @@ class PlayerController(
                         if (it.positionMs == pos && it.durationMs == dur) it
                         else it.copy(positionMs = pos, durationMs = dur)
                     }
+                    maybeStartEndFade(pos, controller.duration)
                 }
                 delay(250L)
             }
@@ -198,10 +219,17 @@ class PlayerController(
 
     private fun handleTrackEnded() {
         if (activeQueue.isEmpty()) return
+        if (_uiState.value.sleepAtTrackEnd) {
+            mediaController?.seekTo(0L)
+            stopForSleep()
+            return
+        }
         when (_uiState.value.repeatMode) {
             RepeatMode.ONE -> {
+                endFadeStarted = false
                 mediaController?.seekTo(0L)
                 mediaController?.play()
+                fadeTrackTo(1f, FADE_IN_MS)
             }
             RepeatMode.ALL -> {
                 currentIndex = (currentIndex + 1) % activeQueue.size
@@ -218,37 +246,43 @@ class PlayerController(
         }
     }
 
-    fun playNext() {
-        if (activeQueue.isEmpty()) return
-        if (blockedByAd()) return
-        val hasNext = currentIndex + 1 < activeQueue.size || _uiState.value.repeatMode == RepeatMode.ALL
-        if (!hasNext) return
-        if (!consumeFreeSkip()) return
-        if (currentIndex + 1 < activeQueue.size) {
-            currentIndex += 1
-            playAtIndex(currentIndex)
-        } else {
-            currentIndex = 0
-            playAtIndex(currentIndex)
-        }
+    /** Pasa a la siguiente canción. Devuelve false si no se pudo (fin de la cola, anuncio o sin saltos). */
+    fun playNext(): Boolean {
+        if (activeQueue.isEmpty()) return false
+        if (blockedByAd()) return false
+        if (!hasNextTrack()) return false
+        if (!consumeFreeSkip()) return false
+        currentIndex = if (currentIndex + 1 < activeQueue.size) currentIndex + 1 else 0
+        playAtIndex(currentIndex)
+        return true
     }
 
-    fun playPrevious() {
-        if (blockedByAd()) return
+    /**
+     * Regresa a la canción anterior. Con [restartFirst], si ya pasaron 3 s solo vuelve al inicio de
+     * la canción actual (botón ⏮). Al deslizar la portada se pasa siempre a la anterior.
+     */
+    fun playPrevious(restartFirst: Boolean = true): Boolean {
+        if (blockedByAd()) return false
         val controller = mediaController
-        if (controller != null && controller.currentPosition > 3_000L) {
-            controller.seekTo(0L)
-            return
+        if (restartFirst && controller != null && controller.currentPosition > 3_000L) {
+            seekTo(0L)
+            return true
         }
-        if (activeQueue.isEmpty()) return
+        if (activeQueue.isEmpty()) return false
         if (currentIndex - 1 >= 0) {
             currentIndex -= 1
-            playAtIndex(currentIndex)
-        } else if (_uiState.value.repeatMode == RepeatMode.ALL) {
+        } else if (_uiState.value.repeatMode == RepeatMode.ALL && activeQueue.size > 1) {
             currentIndex = activeQueue.lastIndex
-            playAtIndex(currentIndex)
+        } else {
+            return false
         }
+        playAtIndex(currentIndex)
+        return true
     }
+
+    private fun hasNextTrack(): Boolean =
+        currentIndex + 1 < activeQueue.size ||
+            (_uiState.value.repeatMode == RepeatMode.ALL && activeQueue.isNotEmpty())
 
     fun togglePlayPause() {
         val controller = mediaController ?: return
@@ -269,6 +303,11 @@ class PlayerController(
         if (_uiState.value.isAd) return
         mediaController?.seekTo(positionMs)
         _uiState.update { it.copy(positionMs = positionMs) }
+        // Si ya se estaba apagando el final de la canción y el usuario regresa, vuelve el volumen.
+        if (endFadeStarted || trackFade < 1f) {
+            endFadeStarted = false
+            fadeTrackTo(1f, FADE_IN_MS)
+        }
     }
 
     fun refreshTrackMetadata(updatedTrack: TrackItem, replayAudio: Boolean = false) {
@@ -361,6 +400,10 @@ class PlayerController(
                     .build()
             )
             .build()
+        fadeJob?.cancel()
+        trackFade = 1f
+        endFadeStarted = false
+        applyVolume()
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -374,7 +417,12 @@ class PlayerController(
         playAtIndex(next, countForAds = false)
     }
 
-    private fun playAtIndex(index: Int, countForAds: Boolean = true) {
+    private fun playAtIndex(
+        index: Int,
+        countForAds: Boolean = true,
+        isRetry: Boolean = false,
+        startAtMs: Long = 0L
+    ) {
         val track = activeQueue.getOrNull(index) ?: return
         if (countForAds && !premium) {
             if (songsSinceAd >= SONGS_BETWEEN_ADS && mediaController != null) {
@@ -383,8 +431,13 @@ class PlayerController(
             }
             songsSinceAd += 1
         }
+        if (!isRetry) retriedTrackId = null
         playJob?.cancel()
         prefetchJob?.cancel()
+
+        // Fundido corto: la canción que suena se apaga mientras se prepara la siguiente.
+        val wasPlaying = mediaController?.isPlaying == true && !_uiState.value.isAd
+        if (wasPlaying) fadeTrackTo(0f, FADE_OUT_MS)
 
         playJob = scope.launch {
             _uiState.update {
@@ -393,13 +446,15 @@ class PlayerController(
                     queue = activeQueue,
                     isAd = false,
                     isBuffering = true,
-                    positionMs = 0L,
+                    positionMs = startAtMs,
                     durationMs = track.durationSeconds * 1000L,
                     errorMessage = null
                 )
             }
             try {
-                val playableUri = resolvePlayableUri(track)
+                // En el reintento se pide audio en línea con un enlace nuevo: si falló el archivo
+                // descargado, probablemente está dañado.
+                val playableUri = resolvePlayableUri(track, preferStream = isRetry)
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.cleanTitle.ifBlank { track.title })
                     .setArtist(track.artist)
@@ -414,20 +469,173 @@ class PlayerController(
                     .build()
 
                 val controller = mediaController ?: return@launch
-                controller.setMediaItem(mediaItem)
+                if (wasPlaying) fadeJob?.join()
+                fadeJob?.cancel()
+                trackFade = 0f
+                endFadeStarted = false
+                applyVolume()
+                controller.setMediaItem(mediaItem, startAtMs)
                 controller.prepare()
                 controller.play()
-                history?.record(track)
+                fadeTrackTo(1f, FADE_IN_MS)
+                if (!isRetry) history?.record(track)
 
                 prefetchNextTrack()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isBuffering = false,
-                        errorMessage = e.message ?: "No se pudo reproducir la canción"
-                    )
+                handlePlaybackFailure(reason = e.message, resumeAtMs = startAtMs)
+            }
+        }
+    }
+
+    /**
+     * Una canción no se pudo reproducir. Primero se reintenta una vez pidiendo un enlace nuevo (o en
+     * línea, si el archivo descargado está dañado) desde el mismo segundo; si vuelve a fallar se pasa
+     * a la siguiente de la cola en lugar de quedarse detenido.
+     */
+    private fun handlePlaybackFailure(reason: String?, resumeAtMs: Long) {
+        val track = activeQueue.getOrNull(currentIndex) ?: run {
+            showStopError(reason)
+            return
+        }
+        if (retriedTrackId != track.id) {
+            retriedTrackId = track.id
+            extractorRepo.forgetStream(track.sourceUrl)
+            playAtIndex(
+                currentIndex,
+                countForAds = false,
+                isRetry = true,
+                startAtMs = resumeAtMs
+            )
+            return
+        }
+        consecutiveFailures += 1
+        val canSkip = activeQueue.size > 1 &&
+            hasNextTrack() &&
+            consecutiveFailures < MAX_CONSECUTIVE_FAILURES.coerceAtMost(activeQueue.size)
+        if (!canSkip) {
+            showStopError(reason)
+            return
+        }
+        val name = track.cleanTitle.ifBlank { track.title }
+        currentIndex = if (currentIndex + 1 < activeQueue.size) currentIndex + 1 else 0
+        playAtIndex(currentIndex)
+        _uiState.update { it.copy(errorMessage = "No se pudo reproducir \"$name\". Pasamos a la siguiente.") }
+    }
+
+    private fun showStopError(reason: String?) {
+        // La canción anterior pudo quedar sonando en silencio tras el fundido: se detiene.
+        mediaController?.pause()
+        fadeJob?.cancel()
+        trackFade = 1f
+        applyVolume()
+        _uiState.update {
+            it.copy(
+                isBuffering = false,
+                isPlaying = false,
+                errorMessage = reason?.takeIf { r -> r.isNotBlank() } ?: "No se pudo reproducir la canción"
+            )
+        }
+    }
+
+    // ---------- Volumen y fundidos ----------
+
+    private fun applyVolume() {
+        mediaController?.volume = (trackFade * sleepFade).coerceIn(0f, 1f)
+    }
+
+    /** Lleva el volumen de la canción a [target] en [durationMs], sin cortes bruscos. */
+    private fun fadeTrackTo(target: Float, durationMs: Long) {
+        fadeJob?.cancel()
+        val from = trackFade
+        fadeJob = scope.launch {
+            val steps = (durationMs / FADE_STEP_MS).coerceAtLeast(1L).toInt()
+            for (i in 1..steps) {
+                trackFade = from + (target - from) * (i.toFloat() / steps)
+                applyVolume()
+                delay(FADE_STEP_MS)
+            }
+            trackFade = target
+            applyVolume()
+        }
+    }
+
+    /** Apaga suavemente los últimos instantes de la canción (más largo si el temporizador espera el final). */
+    private fun maybeStartEndFade(positionMs: Long, durationMs: Long) {
+        if (endFadeStarted || _uiState.value.isAd || durationMs <= 0L) return
+        val window = if (_uiState.value.sleepAtTrackEnd) SLEEP_FADE_MS else END_FADE_MS
+        val remaining = durationMs - positionMs
+        if (remaining in 1..window) {
+            endFadeStarted = true
+            fadeTrackTo(0f, remaining)
+        }
+    }
+
+    // ---------- Temporizador para dormir ----------
+
+    /** Detiene la música dentro de [minutes] minutos, bajando el volumen poco a poco al final. */
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        restoreSleepVolume()
+        val endsAt = System.currentTimeMillis() + minutes * 60_000L
+        _uiState.update { it.copy(sleepEndsAtMs = endsAt, sleepAtTrackEnd = false) }
+        sleepJob = scope.launch {
+            while (true) {
+                val remaining = endsAt - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                if (remaining <= SLEEP_FADE_MS) {
+                    sleepFade = remaining.toFloat() / SLEEP_FADE_MS
+                    applyVolume()
+                    delay(FADE_STEP_MS * 4)
+                } else {
+                    delay(minOf(1_000L, remaining - SLEEP_FADE_MS))
                 }
             }
+            stopForSleep()
+        }
+    }
+
+    /** Detiene la música cuando termine la canción que está sonando. */
+    fun setSleepAtTrackEnd() {
+        sleepJob?.cancel()
+        restoreSleepVolume()
+        _uiState.update { it.copy(sleepEndsAtMs = null, sleepAtTrackEnd = true) }
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        sleepJob = null
+        restoreSleepVolume()
+        if (endFadeStarted && _uiState.value.sleepAtTrackEnd) {
+            endFadeStarted = false
+            fadeTrackTo(1f, FADE_IN_MS)
+        }
+        _uiState.update { it.copy(sleepEndsAtMs = null, sleepAtTrackEnd = false) }
+    }
+
+    private fun restoreSleepVolume() {
+        if (sleepFade != 1f) {
+            sleepFade = 1f
+            applyVolume()
+        }
+    }
+
+    private fun stopForSleep() {
+        sleepJob = null
+        mediaController?.pause()
+        fadeJob?.cancel()
+        sleepFade = 1f
+        trackFade = 1f
+        endFadeStarted = false
+        applyVolume()
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                sleepEndsAtMs = null,
+                sleepAtTrackEnd = false,
+                errorMessage = "Temporizador terminado. Que descanses."
+            )
         }
     }
 
@@ -459,14 +667,20 @@ class PlayerController(
         }
     }
 
-    private suspend fun resolvePlayableUri(track: TrackItem): Uri {
-        track.localUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
-            val parsed = Uri.parse(uriStr)
-            if (isLocalUriReadable(parsed)) return parsed
-        }
-        track.localFilePath?.takeIf { it.isNotBlank() }?.let { path ->
-            val file = java.io.File(path)
-            if (file.exists() && file.length() > 0L) return Uri.fromFile(file)
+    /**
+     * Archivo descargado si existe y se puede leer; si no, el audio en línea. Con [preferStream] se
+     * salta el archivo (por ejemplo, porque está dañado) y pide un enlace nuevo.
+     */
+    private suspend fun resolvePlayableUri(track: TrackItem, preferStream: Boolean = false): Uri {
+        if (!preferStream) {
+            track.localUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+                val parsed = Uri.parse(uriStr)
+                if (isLocalUriReadable(parsed)) return parsed
+            }
+            track.localFilePath?.takeIf { it.isNotBlank() }?.let { path ->
+                val file = java.io.File(path)
+                if (file.exists() && file.length() > 0L) return Uri.fromFile(file)
+            }
         }
         val streamUrl = if (track.sourceUrl.isNotBlank()) {
             extractorRepo.resolveFastStreamingAudioUrl(track.sourceUrl)
@@ -474,6 +688,7 @@ class PlayerController(
             val found = extractorRepo.searchMusic("${track.artist} ${track.cleanTitle}", originalsOnly = true)
                 .firstOrNull()
                 ?: throw IllegalStateException("No se encontró audio para ${track.cleanTitle}")
+            if (preferStream) extractorRepo.forgetStream(found.sourceUrl)
             extractorRepo.resolveFastStreamingAudioUrl(found.sourceUrl)
         }
         return Uri.parse(streamUrl)
@@ -499,6 +714,18 @@ class PlayerController(
 
         /** Plan gratis: un anuncio cada tantas canciones. */
         const val SONGS_BETWEEN_ADS = 3
+
+        /** Fundido al cambiar de canción. */
+        const val FADE_OUT_MS = 220L
+        const val FADE_IN_MS = 450L
+        const val END_FADE_MS = 1_200L
+        const val FADE_STEP_MS = 30L
+
+        /** Temporizador para dormir: el volumen baja durante los últimos segundos. */
+        const val SLEEP_FADE_MS = 8_000L
+
+        /** Canciones seguidas que pueden fallar antes de detenerse. */
+        const val MAX_CONSECUTIVE_FAILURES = 4
 
         val AD_RESOURCES = intArrayOf(
             R.raw.marea_ad_1,

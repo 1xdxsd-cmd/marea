@@ -1,6 +1,12 @@
 package com.marea.music.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,10 +96,15 @@ fun FullPlayerSheet(
     onDownloadClick: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
     onArtistClick: (String) -> Unit,
-    onOpenEqualizer: () -> Unit = {}
+    onOpenEqualizer: () -> Unit = {},
+    onOpenSleepTimer: () -> Unit = {},
+    onSwipeNext: () -> Boolean = { false },
+    onSwipePrevious: () -> Boolean = { false }
 ) {
     val track = syncedTrack ?: playbackState.currentTrack ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coverTint = rememberCoverTint(if (playbackState.isAd) "" else track.bestCoverUrl)
+    val (previousTrack, nextTrack) = playbackState.neighbors()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,7 +115,7 @@ fun FullPlayerSheet(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            ArtworkBackdrop(url = track.bestCoverUrl)
+            ArtworkBackdrop(url = track.bestCoverUrl, tint = coverTint)
 
             Column(
                 modifier = Modifier
@@ -121,9 +132,10 @@ fun FullPlayerSheet(
                         track.isDownloaded -> "Sin conexión"
                         else -> "En streaming"
                     },
-                    isPlaying = playbackState.isPlaying,
+                    playbackState = playbackState,
                     onDismiss = onDismiss,
-                    onOpenEqualizer = onOpenEqualizer
+                    onOpenEqualizer = onOpenEqualizer,
+                    onOpenSleepTimer = onOpenSleepTimer
                 )
 
                 Spacer(Modifier.height(26.dp))
@@ -134,9 +146,17 @@ fun FullPlayerSheet(
                     animationSpec = spring(dampingRatio = 0.6f, stiffness = 300f),
                     label = "coverScale"
                 )
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                // Desliza la portada: izquierda = siguiente, derecha = anterior.
+                SwipeableCover(
+                    track = track,
+                    previous = previousTrack,
+                    next = nextTrack,
+                    enabled = !playbackState.isAd,
+                    onSwipeNext = onSwipeNext,
+                    onSwipePrevious = onSwipePrevious
+                ) { swipeModifier ->
                     Box(
-                        modifier = Modifier
+                        modifier = swipeModifier
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
@@ -169,9 +189,19 @@ fun FullPlayerSheet(
 
                 // Título, artista y acciones
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = track,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            (fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 4 }) togetherWith
+                                fadeOut(tween(180))
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "trackTitle"
+                    ) { shownTrack ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = track.cleanTitle.ifBlank { track.title },
+                            text = shownTrack.cleanTitle.ifBlank { shownTrack.title },
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 24.sp
@@ -182,18 +212,19 @@ fun FullPlayerSheet(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = track.artist,
+                            text = shownTrack.artist,
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MareaCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = track.artist.isNotBlank() && !playbackState.isAd) {
-                                    onArtistClick(track.artist)
+                                .clickable(enabled = shownTrack.artist.isNotBlank() && !playbackState.isAd) {
+                                    onArtistClick(shownTrack.artist)
                                 }
                                 .padding(vertical = 2.dp)
                         )
+                    }
                     }
                     if (!playbackState.isAd) {
                         Spacer(Modifier.width(8.dp))
@@ -273,17 +304,23 @@ fun FullPlayerSheet(
 @Composable
 private fun PlayerTopBar(
     label: String,
-    isPlaying: Boolean,
+    playbackState: PlaybackUiState,
     onDismiss: () -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit
 ) {
+    val isPlaying = playbackState.isPlaying
+    // Los dos lados miden lo mismo para que el título quede centrado.
+    val sideWidth = 96.dp
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        GlassIconButton(
-            icon = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "Cerrar",
-            onClick = onDismiss,
-            iconSize = 26.dp
-        )
+        Row(modifier = Modifier.width(sideWidth)) {
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Cerrar",
+                onClick = onDismiss,
+                iconSize = 26.dp
+            )
+        }
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NowPlayingBars(animate = isPlaying, height = 10.dp, barWidth = 2.dp)
@@ -302,13 +339,21 @@ private fun PlayerTopBar(
                 color = MareaText,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
             )
+            SleepCountdownLabel(playbackState, modifier = Modifier.padding(top = 2.dp))
         }
-        GlassIconButton(
-            icon = Icons.Rounded.GraphicEq,
-            contentDescription = "Ecualizador",
-            onClick = onOpenEqualizer,
-            tint = MareaCyan
-        )
+        Row(
+            modifier = Modifier.width(sideWidth),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SleepTimerButton(playbackState = playbackState, onClick = onOpenSleepTimer)
+            GlassIconButton(
+                icon = Icons.Rounded.GraphicEq,
+                contentDescription = "Ecualizador",
+                onClick = onOpenEqualizer,
+                tint = MareaCyan
+            )
+        }
     }
 }
 

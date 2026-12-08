@@ -121,6 +121,11 @@ class YouTubeExtractorRepository {
         cacheFromStreamInfo(videoUrl, info).relatedTracks
     }
 
+    /** Olvida el enlace guardado de una canción (por ejemplo, porque YouTube lo rechazó) para pedir uno nuevo. */
+    fun forgetStream(videoUrl: String) {
+        if (videoUrl.isNotBlank()) streamCache.remove(videoUrl)
+    }
+
     suspend fun prefetchStreamUrl(videoUrl: String) {
         if (videoUrl.isBlank()) return
         val cached = streamCache[videoUrl]
