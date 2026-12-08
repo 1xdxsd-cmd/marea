@@ -261,7 +261,7 @@ object AudioEffectsManager {
         dp.setMbcBandAllChannelsTo(
             0,
             DynamicsProcessing.MbcBand(
-                true, true, 20_000f,
+                true, 20_000f,
                 10f, 250f,
                 3f, -22f, 6f,
                 -90f, 1f,
