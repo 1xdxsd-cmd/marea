@@ -142,6 +142,45 @@ class MareaViewModel(
             .map { savedMap[it.track.id] ?: it.track }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Lo último que escuchaste, de lo más reciente a lo más antiguo. */
+    val recentTracks: StateFlow<List<TrackItem>> = combine(
+        container.listeningHistory.entries,
+        allSavedTracksMap
+    ) { entries, savedMap ->
+        entries.sortedByDescending { it.lastPlayed }.take(15).map { savedMap[it.track.id] ?: it.track }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Tus canciones más escuchadas de este mes. */
+    val monthTopTracks: StateFlow<List<TrackItem>> = combine(
+        container.listeningHistory.entries,
+        allSavedTracksMap
+    ) { entries, savedMap ->
+        val month = com.marea.music.data.history.currentMonthKey()
+        entries
+            .filter { it.monthKey == month && it.monthPlays > 0 }
+            .sortedWith(compareByDescending<com.marea.music.data.history.PlayedTrack> { it.monthPlays }.thenByDescending { it.lastPlayed })
+            .take(10)
+            .map { savedMap[it.track.id] ?: it.track }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * "Tu mezcla de la mañana / tarde / noche": lo que más escuchas, lo reciente y las
+     * recomendaciones, revueltos de forma estable durante cada parte del día.
+     */
+    val dayMix: StateFlow<List<TrackItem>> = combine(
+        container.listeningHistory.entries,
+        _rawRecommendations,
+        allSavedTracksMap
+    ) { entries, recs, savedMap ->
+        val top = entries.sortedByDescending { it.plays }.take(12).map { it.track }
+        val recent = entries.sortedByDescending { it.lastPlayed }.take(8).map { it.track }
+        val pool = (top + recent + recs.take(12)).distinctBy { it.id }
+        if (pool.size < 4) return@combine emptyList()
+        val c = java.util.Calendar.getInstance()
+        val seed = c.get(java.util.Calendar.DAY_OF_YEAR) * 10 + dayPartIndex(c.get(java.util.Calendar.HOUR_OF_DAY))
+        pool.shuffled(java.util.Random(seed.toLong())).take(20).map { savedMap[it.id] ?: it }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** Canciones nuevas de los artistas que más escuchas. */
     val artistMix: StateFlow<List<TrackItem>> = combine(_artistMix, allSavedTracksMap) { mix, savedMap ->
         mix.map { savedMap[it.id] ?: it }
@@ -721,6 +760,51 @@ class MareaViewModel(
         }
     }
 
+    /** Descarga todas las canciones de una playlist que aún no estén en el teléfono (Premium). */
+    fun downloadPlaylist(tracks: List<TrackItem>) {
+        if (!canDownload()) return
+        val pending = tracks.filter { t ->
+            val st = (allSavedTracksMap.value[t.id] ?: t).downloadStatus
+            st != DownloadStatus.COMPLETED && st != DownloadStatus.QUEUED &&
+                st != DownloadStatus.DOWNLOADING && st != DownloadStatus.TAGGING
+        }
+        if (pending.isEmpty()) {
+            _uiMessage.value = "Esta playlist ya está descargada"
+            return
+        }
+        pending.forEach { downloadSingleTrack(it) }
+        _uiMessage.value = "Descargando ${pending.size} canciones"
+    }
+
+    /** Detiene las descargas en cola o en curso de una playlist. */
+    fun stopPlaylistDownload(tracks: List<TrackItem>) {
+        tracks.filter { t ->
+            val st = (allSavedTracksMap.value[t.id] ?: t).downloadStatus
+            st == DownloadStatus.QUEUED || st == DownloadStatus.DOWNLOADING
+        }.forEach { cancelOrRemoveQueuedDownload(it.id) }
+    }
+
+    // --- Respaldo ---
+
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _uiMessage.value = runCatching { container.backupManager.export(uri) }
+                .fold({ "Respaldo guardado" }, { "No se pudo guardar el respaldo: ${it.message}" })
+        }
+    }
+
+    fun importBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _uiMessage.value = runCatching { container.backupManager.import(uri) }.fold(
+                { s ->
+                    "Respaldo importado: ${s.playlists} playlists, ${s.tracks} canciones y " +
+                        "${s.historyEntries} del historial. Los ajustes de sonido se aplican al reabrir la app."
+                },
+                { "No se pudo importar: ${it.message}" }
+            )
+        }
+    }
+
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.clearPlaylistRefs(playlistId)
@@ -834,4 +918,11 @@ class MareaViewModel(
                 }
             }
     }
+}
+
+/** 0 = mañana, 1 = tarde, 2 = noche. */
+fun dayPartIndex(hour: Int): Int = when (hour) {
+    in 5..11 -> 0
+    in 12..18 -> 1
+    else -> 2
 }

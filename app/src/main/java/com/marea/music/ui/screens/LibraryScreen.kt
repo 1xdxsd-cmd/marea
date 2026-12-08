@@ -1,5 +1,12 @@
 package com.marea.music.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Stop
+import com.marea.music.domain.model.DownloadStatus
+import com.marea.music.ui.components.Glass
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -90,10 +97,43 @@ fun LibraryScreen(
     onDeleteTrack: (TrackItem) -> Unit,
     onRemoveTrackFromPlaylist: (Long, String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
-    onCreateNewPlaylist: () -> Unit
+    onCreateNewPlaylist: () -> Unit,
+    onDownloadPlaylist: (List<TrackItem>) -> Unit = {},
+    onStopPlaylistDownload: (List<TrackItem>) -> Unit = {},
+    onExportBackup: (android.net.Uri) -> Unit = {},
+    onImportBackup: (android.net.Uri) -> Unit = {},
+    resetSignal: Int = 0
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var openedPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
+    var showBackup by remember { mutableStateOf(false) }
+
+    // Tocar "Biblioteca" estando dentro de una playlist regresa a la pantalla principal.
+    androidx.compose.runtime.LaunchedEffect(resetSignal) {
+        if (resetSignal > 0) openedPlaylist = null
+    }
+
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(onExportBackup) }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(onImportBackup) }
+
+    if (showBackup) {
+        BackupDialog(
+            onExport = {
+                showBackup = false
+                val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                exportLauncher.launch("marea-respaldo-$date.json")
+            },
+            onImport = {
+                showBackup = false
+                importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+            },
+            onDismiss = { showBackup = false }
+        )
+    }
 
     val currentOpened = openedPlaylist?.let { open ->
         playlists.find { it.id == open.id }
@@ -164,6 +204,31 @@ fun LibraryScreen(
                             size = 52.dp,
                             tint = MareaCyan
                         )
+                        Spacer(Modifier.width(10.dp))
+                        val total = currentOpened.tracks.size
+                        val done = currentOpened.tracks.count { it.downloadStatus == DownloadStatus.COMPLETED }
+                        val inProgress = currentOpened.tracks.count {
+                            it.downloadStatus == DownloadStatus.QUEUED ||
+                                it.downloadStatus == DownloadStatus.DOWNLOADING ||
+                                it.downloadStatus == DownloadStatus.TAGGING
+                        }
+                        PlaylistDownloadButton(
+                            done = done,
+                            total = total,
+                            downloading = inProgress > 0,
+                            onDownload = { onDownloadPlaylist(currentOpened.tracks) },
+                            onStop = { onStopPlaylistDownload(currentOpened.tracks) }
+                        )
+                    }
+                    val inProgressNow = currentOpened.tracks.any {
+                        it.downloadStatus == DownloadStatus.QUEUED ||
+                            it.downloadStatus == DownloadStatus.DOWNLOADING ||
+                            it.downloadStatus == DownloadStatus.TAGGING
+                    }
+                    if (inProgressNow) {
+                        val doneNow = currentOpened.tracks.count { it.downloadStatus == DownloadStatus.COMPLETED }
+                        Spacer(Modifier.height(12.dp))
+                        PlaylistDownloadProgress(done = doneNow, total = currentOpened.tracks.size)
                     }
                 }
             }
@@ -217,6 +282,12 @@ fun LibraryScreen(
                     color = MareaTextSecondary
                 )
             }
+            GlassIconButton(
+                icon = Icons.Rounded.Backup,
+                contentDescription = "Respaldo",
+                onClick = { showBackup = true }
+            )
+            Spacer(Modifier.width(8.dp))
             GlassIconButton(
                 icon = Icons.Rounded.FavoriteBorder,
                 contentDescription = "Apoyar en Ko-fi",
@@ -394,4 +465,101 @@ private fun EmptyState(message: String) {
             )
         }
     }
+}
+
+/** Botón de descarga de playlist: anillo con el avance mientras descarga, palomita al terminar. */
+@Composable
+private fun PlaylistDownloadButton(
+    done: Int,
+    total: Int,
+    downloading: Boolean,
+    onDownload: () -> Unit,
+    onStop: () -> Unit
+) {
+    val allDone = total > 0 && done >= total
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(Glass.fill, androidx.compose.foundation.shape.CircleShape)
+            .border(1.dp, Glass.border, androidx.compose.foundation.shape.CircleShape)
+            .clickable(enabled = !allDone) { if (downloading) onStop() else onDownload() },
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            allDone -> Icon(Icons.Rounded.DownloadDone, contentDescription = "Playlist descargada", tint = MareaCyan)
+            downloading -> {
+                androidx.compose.material3.CircularProgressIndicator(
+                    progress = { if (total > 0) done.toFloat() / total else 0f },
+                    color = MareaCyan,
+                    trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(40.dp)
+                )
+                Icon(
+                    Icons.Rounded.Stop,
+                    contentDescription = "Detener descarga",
+                    tint = MareaText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            else -> Icon(Icons.Rounded.Download, contentDescription = "Descargar playlist", tint = MareaText)
+        }
+    }
+}
+
+/** "Descargando 3 de 20" con una barra luminosa. */
+@Composable
+private fun PlaylistDownloadProgress(done: Int, total: Int) {
+    val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column {
+        Text(
+            "Descargando $done de $total",
+            color = MareaTextSecondary,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(4.dp)
+                    .background(Glass.accentHorizontal)
+            )
+        }
+    }
+}
+
+/** Guardar o recuperar playlists, historial y ajustes en un archivo. */
+@Composable
+private fun BackupDialog(onExport: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = androidx.compose.ui.graphics.Color(0xFF0E1C27),
+        icon = { Icon(Icons.Rounded.Backup, contentDescription = null, tint = MareaCyan) },
+        title = { Text("Respaldo", color = MareaText, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Text(
+                "Guarda tus playlists, tu historial y tus ajustes de sonido en un archivo para no " +
+                    "perderlos al cambiar de teléfono. Las canciones descargadas se vuelven a descargar.",
+                color = MareaTextSecondary
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onExport) {
+                Text("Guardar respaldo", color = MareaCyan, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onImport) {
+                Text("Importar", color = MareaText)
+            }
+        }
+    )
 }

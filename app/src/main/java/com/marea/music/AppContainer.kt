@@ -28,6 +28,7 @@ class AppContainer(context: Context) {
     val audioTagger = AudioTagger(appContext)
     val downloadOrchestrator = DownloadOrchestrator(appContext, database.mareaDao())
     val listeningHistory = ListeningHistory(appContext)
+    val backupManager = com.marea.music.data.backup.BackupManager(appContext, database.mareaDao(), listeningHistory)
     val playerController = PlayerController(appContext, extractorRepo, listeningHistory)
     val accessRepository = AccessRepository(appContext, httpClient, BuildConfig.ACCESS_SERVER_URL)
     val accessMonitor = AccessMonitor(accessRepository, playerController).also { it.start() }

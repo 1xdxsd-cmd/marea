@@ -19,8 +19,17 @@ import java.io.File
 data class PlayedTrack(
     val track: TrackItem,
     val plays: Int,
-    val lastPlayed: Long
+    val lastPlayed: Long,
+    /** Mes de las reproducciones de [monthPlays], como 202612. */
+    val monthKey: Int = 0,
+    val monthPlays: Int = 0
 )
+
+/** Mes actual como número AAAAMM. */
+fun currentMonthKey(now: Long = System.currentTimeMillis()): Int {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    return c.get(java.util.Calendar.YEAR) * 100 + (c.get(java.util.Calendar.MONTH) + 1)
+}
 
 /** Un artista escuchado, con la portada de su canción más escuchada. */
 data class TopArtist(
@@ -47,12 +56,19 @@ class ListeningHistory(context: Context) {
     fun record(track: TrackItem) {
         if (track.id.isBlank() || track.cleanTitle.isBlank() && track.title.isBlank()) return
         val now = System.currentTimeMillis()
+        val month = currentMonthKey(now)
         _entries.update { list ->
             val existing = list.firstOrNull { it.track.id == track.id }
             val updated = if (existing != null) {
-                existing.copy(track = track, plays = existing.plays + 1, lastPlayed = now)
+                existing.copy(
+                    track = track,
+                    plays = existing.plays + 1,
+                    lastPlayed = now,
+                    monthKey = month,
+                    monthPlays = if (existing.monthKey == month) existing.monthPlays + 1 else 1
+                )
             } else {
-                PlayedTrack(track = track, plays = 1, lastPlayed = now)
+                PlayedTrack(track = track, plays = 1, lastPlayed = now, monthKey = month, monthPlays = 1)
             }
             (listOf(updated) + list.filter { it.track.id != track.id }).take(MAX_ENTRIES)
         }
@@ -68,11 +84,50 @@ class ListeningHistory(context: Context) {
     fun topArtists(limit: Int = 10): List<TopArtist> =
         topArtistsOf(_entries.value, limit)
 
+    /**
+     * Une un historial importado de un respaldo con el actual: por canción se queda con más
+     * reproducciones y la fecha más reciente.
+     */
+    fun importEntries(imported: List<PlayedTrack>) {
+        if (imported.isEmpty()) return
+        _entries.update { list ->
+            val byId = LinkedHashMap<String, PlayedTrack>()
+            (list + imported).forEach { e ->
+                val prev = byId[e.track.id]
+                byId[e.track.id] = if (prev == null) e else prev.copy(
+                    plays = maxOf(prev.plays, e.plays),
+                    lastPlayed = maxOf(prev.lastPlayed, e.lastPlayed),
+                    monthKey = maxOf(prev.monthKey, e.monthKey),
+                    monthPlays = if (prev.monthKey >= e.monthKey) prev.monthPlays else e.monthPlays
+                )
+            }
+            byId.values.sortedByDescending { it.lastPlayed }.take(MAX_ENTRIES)
+        }
+        val snapshot = _entries.value
+        io.launch { save(snapshot) }
+    }
+
     private fun load(): List<PlayedTrack> = runCatching {
         if (!file.exists()) return emptyList()
-        val arr = JSONArray(file.readText())
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
+        decode(JSONArray(file.readText()))
+    }.getOrDefault(emptyList())
+
+    private fun save(list: List<PlayedTrack>) {
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(encode(list).toString())
+            tmp.renameTo(file)
+        }
+    }
+
+    /** El historial como JSON, para el respaldo. */
+    fun exportJson(): JSONArray = encode(_entries.value)
+
+    companion object {
+        private const val MAX_ENTRIES = 400
+
+        fun decode(arr: JSONArray): List<PlayedTrack> = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val id = o.optString("id")
             if (id.isBlank()) return@mapNotNull null
             PlayedTrack(
@@ -88,13 +143,13 @@ class ListeningHistory(context: Context) {
                     sourceUrl = o.optString("source")
                 ),
                 plays = o.optInt("plays", 1),
-                lastPlayed = o.optLong("last")
+                lastPlayed = o.optLong("last"),
+                monthKey = o.optInt("month", 0),
+                monthPlays = o.optInt("monthPlays", 0)
             )
         }
-    }.getOrDefault(emptyList())
 
-    private fun save(list: List<PlayedTrack>) {
-        runCatching {
+        fun encode(list: List<PlayedTrack>): JSONArray {
             val arr = JSONArray()
             list.forEach { p ->
                 arr.put(
@@ -110,16 +165,12 @@ class ListeningHistory(context: Context) {
                         .put("source", p.track.sourceUrl)
                         .put("plays", p.plays)
                         .put("last", p.lastPlayed)
+                        .put("month", p.monthKey)
+                        .put("monthPlays", p.monthPlays)
                 )
             }
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(arr.toString())
-            tmp.renameTo(file)
+            return arr
         }
-    }
-
-    companion object {
-        private const val MAX_ENTRIES = 400
 
         fun topArtistsOf(entries: List<PlayedTrack>, limit: Int = 10): List<TopArtist> =
             entries

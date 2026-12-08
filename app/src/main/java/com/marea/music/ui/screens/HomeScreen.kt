@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -108,13 +109,26 @@ fun HomeScreen(
     onDownloadTrack: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
     onArtistClick: (String) -> Unit,
-    onPlayArtist: (String) -> Unit
+    onPlayArtist: (String) -> Unit,
+    recentTracks: List<TrackItem> = emptyList(),
+    monthTopTracks: List<TrackItem> = emptyList(),
+    dayMix: List<TrackItem> = emptyList(),
+    scrollToTopSignal: Int = 0
 ) {
     var topQuery by remember { mutableStateOf("") }
+    // "Tu top": este mes o desde siempre.
+    var topThisMonth by remember { mutableStateOf(true) }
+    val shownTop = if (topThisMonth && monthTopTracks.isNotEmpty()) monthTopTracks else topTracks
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Tocar "Inicio" estando en Inicio regresa arriba.
+    androidx.compose.runtime.LaunchedEffect(scrollToTopSignal) {
+        if (scrollToTopSignal > 0) listState.animateScrollToItem(0)
+    }
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 20.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -177,6 +191,38 @@ fun HomeScreen(
             )
         }
 
+        if (dayMix.isNotEmpty()) {
+            item(contentType = "day_mix") {
+                DayMixCard(
+                    tracks = dayMix,
+                    isPlaying = dayMix.any { it.id == currentTrackId },
+                    onPlay = { onPlayTrack(dayMix.first(), dayMix) }
+                )
+            }
+        }
+
+        if (recentTracks.size >= 2) {
+            item(contentType = "recent") {
+                Column {
+                    SectionHeader("Escuchado recientemente")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(recentTracks, key = { "recent_${it.id}" }) { track ->
+                            CoverCard(
+                                title = track.cleanTitle.ifBlank { track.title },
+                                subtitle = track.artist,
+                                coverUrl = track.bestCoverUrl,
+                                highlighted = track.id == currentTrackId,
+                                onClick = { onPlayTrack(track, recentTracks) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         topTracks.firstOrNull()?.let { hero ->
             item(contentType = "hero") {
                 HeroCard(
@@ -210,20 +256,39 @@ fun HomeScreen(
 
         if (topTracks.isNotEmpty()) {
             item(contentType = "top_header") {
-                SectionHeader(
-                    title = "Tu top",
-                    subtitle = "Lo que más has escuchado",
-                    actionIcon = Icons.Rounded.PlayArrow,
-                    actionLabel = "Reproducir tu top",
-                    onAction = { onPlayTrack(topTracks.first(), topTracks) }
-                )
+                Column {
+                    SectionHeader(
+                        title = "Tu top",
+                        subtitle = if (shownTop === monthTopTracks) "Lo que más escuchas este mes" else "Lo que más has escuchado",
+                        actionIcon = Icons.Rounded.PlayArrow,
+                        actionLabel = "Reproducir tu top",
+                        onAction = { onPlayTrack(shownTop.first(), shownTop) }
+                    )
+                    if (monthTopTracks.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            com.marea.music.ui.components.GlassChip(
+                                text = "Este mes",
+                                selected = topThisMonth,
+                                onClick = { topThisMonth = true }
+                            )
+                            com.marea.music.ui.components.GlassChip(
+                                text = "Siempre",
+                                selected = !topThisMonth,
+                                onClick = { topThisMonth = false }
+                            )
+                        }
+                    }
+                }
             }
-            itemsIndexed(topTracks, key = { _, t -> "top_${t.id}" }, contentType = { _, _ -> "top_row" }) { index, track ->
+            itemsIndexed(shownTop, key = { _, t -> "top_${t.id}" }, contentType = { _, _ -> "top_row" }) { index, track ->
                 CompactTrackRow(
                     track = track,
                     rank = index + 1,
                     isPlaying = track.id == currentTrackId,
-                    onPlay = { onPlayTrack(track, topTracks) },
+                    onPlay = { onPlayTrack(track, shownTop) },
                     onArtistClick = { onArtistClick(track.artist) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
                     onDownload = { onDownloadTrack(track) }
@@ -709,5 +774,78 @@ private fun ArtistBubble(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+/** "Tu mezcla de la tarde": portadas apiladas y botón para reproducirla. */
+@Composable
+private fun DayMixCard(tracks: List<TrackItem>, isPlaying: Boolean, onPlay: () -> Unit) {
+    val part = when (com.marea.music.ui.dayPartIndex(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) {
+        0 -> "de la mañana"
+        1 -> "de la tarde"
+        else -> "de la noche"
+    }
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .glass(shape)
+            .clickable(onClick = onPlay)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(width = 112.dp, height = 88.dp)) {
+            tracks.take(3).reversed().forEachIndexed { i, t ->
+                val offset = (2 - i) * 12
+                CoverArt(
+                    url = t.bestCoverUrl,
+                    shape = RoundedCornerShape(16.dp),
+                    requestSize = 240,
+                    modifier = Modifier
+                        .padding(start = (24 - offset).dp, top = (offset / 3).dp)
+                        .size(80.dp)
+                        .graphicsLayer {
+                            rotationZ = (i - 1) * 6f
+                            alpha = 0.55f + i * 0.22f
+                        }
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            NeonTag("Hecha para ti")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Tu mezcla $part",
+                color = MareaText,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                tracks.take(3).joinToString(", ") { it.artist }.ifBlank { "${tracks.size} canciones" },
+                color = MareaTextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .glow(MareaAccent, spread = 8.dp, alpha = if (isPlaying) 0.55f else 0.35f)
+                .clip(CircleShape)
+                .background(Glass.accent, CircleShape)
+                .clickable(onClick = onPlay),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isPlaying) {
+                NowPlayingBars(height = 14.dp, barWidth = 3.dp)
+            } else {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Reproducir mezcla", tint = MareaOnAccent)
+            }
+        }
     }
 }

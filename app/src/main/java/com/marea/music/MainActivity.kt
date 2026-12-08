@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
                         mutableIntStateOf(if (initialSharedUrl != null) 1 else 0)
                     }
                     var showFullPlayer by remember { mutableStateOf(false) }
+                    // Sube cada vez que se toca la pestaña en la que ya estás: la pantalla vuelve a su inicio.
+                    var tabReselect by remember { mutableIntStateOf(0) }
                     var trackForPlaylist by remember { mutableStateOf<TrackItem?>(null) }
                     var showCreatePlaylist by remember { mutableStateOf(false) }
                     var showEqualizer by remember { mutableStateOf(false) }
@@ -145,6 +147,9 @@ class MainActivity : ComponentActivity() {
                     val uiMessage by viewModel.uiMessage.collectAsState()
                     val accessState by container.accessRepository.state.collectAsState()
                     val topTracks by viewModel.topTracks.collectAsState()
+                    val recentTracks by viewModel.recentTracks.collectAsState()
+                    val monthTopTracks by viewModel.monthTopTracks.collectAsState()
+                    val dayMix by viewModel.dayMix.collectAsState()
                     val topArtists by viewModel.topArtists.collectAsState()
                     val artistMix by viewModel.artistMix.collectAsState()
                     val isLoadingArtistMix by viewModel.isLoadingArtistMix.collectAsState()
@@ -196,7 +201,9 @@ class MainActivity : ComponentActivity() {
                                 )
                                 GlassNavBar(
                                     selected = selectedTab,
-                                    onSelect = { selectedTab = it }
+                                    onSelect = {
+                                        if (it == selectedTab) tabReselect++ else selectedTab = it
+                                    }
                                 )
                             }
                         }
@@ -226,7 +233,11 @@ class MainActivity : ComponentActivity() {
                                     onDownloadTrack = viewModel::downloadSingleTrack,
                                     onAddToPlaylist = { trackForPlaylist = it },
                                     onArtistClick = viewModel::openArtistPage,
-                                    onPlayArtist = viewModel::playArtist
+                                    onPlayArtist = viewModel::playArtist,
+                                    recentTracks = recentTracks,
+                                    monthTopTracks = monthTopTracks,
+                                    dayMix = dayMix,
+                                    scrollToTopSignal = tabReselect
                                 )
 
                                 1 -> SearchScreen(
@@ -267,7 +278,12 @@ class MainActivity : ComponentActivity() {
                                     onDeleteTrack = { viewModel.deleteDownloadedTrack(it.id) },
                                     onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
                                     onDeletePlaylist = viewModel::deletePlaylist,
-                                    onCreateNewPlaylist = { showCreatePlaylist = true }
+                                    onCreateNewPlaylist = { showCreatePlaylist = true },
+                                    onDownloadPlaylist = viewModel::downloadPlaylist,
+                                    onStopPlaylistDownload = viewModel::stopPlaylistDownload,
+                                    onExportBackup = viewModel::exportBackup,
+                                    onImportBackup = viewModel::importBackup,
+                                    resetSignal = tabReselect
                                 )
 
                                 3 -> (accessState as? AccessState.SignedIn)?.let { signedIn ->
