@@ -35,7 +35,12 @@ jobs:
       - name: Compilar APK debug
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          set -o pipefail
+          ./gradlew assembleDebug 2>&1 | tee build.log || {
+            # Muestra los errores de Kotlin como anotaciones para verlos sin abrir el registro.
+            grep -E '^e: ' build.log | head -40 | sed 's/^e: /::error::/'
+            exit 1
+          }
 
       - uses: actions/upload-artifact@v4
         with:
