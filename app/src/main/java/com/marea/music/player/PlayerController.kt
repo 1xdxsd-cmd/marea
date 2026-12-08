@@ -386,7 +386,9 @@ class PlayerController(
                 }
             }.getOrDefault(emptyList())
             val known = activeQueue.map { it.id }.toSet()
-            val fresh = related.filter { it.id !in known && (it.durationSeconds == 0L || it.durationSeconds in 60L..900L) }.take(RADIO_BATCH)
+            val fresh = related
+                .filter { it.id !in known && com.marea.music.data.metadata.SongFilter.isSong(it) }
+                .take(RADIO_BATCH)
             _uiState.update { it.copy(isExtendingRadio = false) }
             if (fresh.isEmpty()) {
                 if (playWhenReady) _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }

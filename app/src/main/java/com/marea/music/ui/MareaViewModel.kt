@@ -273,6 +273,8 @@ class MareaViewModel(
     val artistSimilar: StateFlow<List<TopArtist>> = _artistSimilar.asStateFlow()
 
     private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<TopArtist>>()
+    /** Canciones con las que se descubrió cada artista similar (respaldo para su radio). */
+    private val similarSongs = java.util.concurrent.ConcurrentHashMap<String, List<TrackItem>>()
     private var similarJob: Job? = null
     private var radioPrepJob: Job? = null
 
@@ -399,13 +401,7 @@ class MareaViewModel(
         radioPrepJob?.cancel()
         radioPrepJob = viewModelScope.launch {
             _uiMessage.value = "Preparando la radio de $primary…"
-            val own = runCatching {
-                container.recommendationEngine.recommendStrictForArtist(
-                    rawArtist = primary,
-                    downloadedTracks = downloadedTracks.value,
-                    limit = 12
-                )
-            }.getOrDefault(emptyList()).shuffled()
+            val own = songsForArtistRadio(primary).shuffled()
             if (own.isEmpty()) {
                 _uiMessage.value = "No encontramos canciones de $primary"
                 return@launch
@@ -464,8 +460,10 @@ class MareaViewModel(
             viewModelScope.async { runCatching { container.radioQueue.similarTo(seed, seeds, 25) }.getOrDefault(emptyList()) }
         }.awaitAll().flatten()
         val result = related
-            .groupBy { TitleCleaner.extractPrimaryArtist(it.artist).ifBlank { it.artist } }
+            .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
+            .groupBy { cleanArtistName(it.artist) }
             .filterKeys { it.isNotBlank() && TitleCleaner.normalizeForMatching(it) != key }
+            .onEach { (name, songs) -> similarSongs[TitleCleaner.normalizeForMatching(name)] = songs }
             .map { (name, songs) ->
                 TopArtist(
                     name = name,
@@ -477,6 +475,40 @@ class MareaViewModel(
             .take(10)
         if (result.isNotEmpty()) similarCache[key] = result
         return result
+    }
+
+    /** Nombre de artista sin "- Topic", "VEVO", "Oficial", "Official" ni colaboraciones. */
+    private fun cleanArtistName(raw: String): String =
+        TitleCleaner.extractPrimaryArtist(raw)
+            .replace(Regex("""\s*-\s*topic$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(oficial|official|music|musica|música|tv|channel|canal)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(x|y|&|con|with)\s+.*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .ifBlank { raw.trim() }
+
+    /**
+     * Canciones de un artista para su radio: primero la búsqueda estricta; si no da nada, las
+     * canciones con las que se le encontró como similar y una búsqueda más flexible.
+     */
+    private suspend fun songsForArtistRadio(primary: String): List<TrackItem> {
+        val strict = runCatching {
+            container.recommendationEngine.recommendStrictForArtist(
+                rawArtist = primary,
+                downloadedTracks = downloadedTracks.value,
+                limit = 12
+            )
+        }.getOrDefault(emptyList())
+        if (strict.size >= 4) return strict
+        val norm = TitleCleaner.normalizeForMatching(primary)
+        val known = similarSongs[norm].orEmpty()
+        val loose = runCatching {
+            container.extractorRepo.searchMusic(primary, originalsOnly = true)
+        }.getOrDefault(emptyList()).filter { t ->
+            val a = TitleCleaner.normalizeForMatching(cleanArtistName(t.artist))
+            a.isNotBlank() && (a.contains(norm) || norm.contains(a)) &&
+                com.marea.music.data.metadata.SongFilter.isSong(t)
+        }
+        return (strict + known + loose).distinctBy { TitleCleaner.matchKey(it.artist, it.cleanTitle.ifBlank { it.title }) }
     }
 
     private fun <T> interleave(lists: List<List<T>>): List<T> {
@@ -526,7 +558,7 @@ class MareaViewModel(
                 downloadedTracks = seeds,
                 limit = 16
             )
-            _rawRecommendations.value = recs
+            _rawRecommendations.value = com.marea.music.data.metadata.SongFilter.songsOnly(recs)
             _isLoadingRecommendations.value = false
             prefetchRecommendationsAsync(recs.take(4))
         }

@@ -101,7 +101,7 @@ fun PodcastsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
     ) {
         item(key = "header", contentType = "header") {
             Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
@@ -232,7 +232,7 @@ private fun ShowDetail(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
     ) {
         item(key = "hero", contentType = "hero") {
             GlassCard(

@@ -69,8 +69,8 @@ import kotlin.math.abs
 /**
  * Letra sincronizada al estilo Apple Music:
  * - la línea que suena queda al centro con un desplazamiento suave;
- * - cada palabra se ilumina con un barrido y brilla mientras se canta (también en letras que solo
- *   marcan líneas: el tiempo se reparte entre palabras);
+ * - con letras palabra por palabra, cada palabra se ilumina con un barrido y brilla mientras se
+ *   canta; con letras por línea ("En vivo"), la línea entera se enciende;
  * - las líneas se acercan/alejan con resortes y las lejanas se desenfocan (Android 12+);
  * - los silencios largos muestran tres puntos que respiran.
  *
@@ -216,9 +216,18 @@ private fun AppleLyricLine(
             }
             .zIndex(if (isActive) 10f else 1f)
     ) {
-        if (isActive) {
-            val words = remember(lines, index) { LrcParser.wordsFor(lines, index) }
-            SungWords(words = words, style = style, lyricPosition = lyricPosition)
+        if (isActive && line.words.isNotEmpty()) {
+            // Solo las fuentes con tiempo por palabra se iluminan palabra por palabra.
+            SungWords(words = line.words, style = style, lyricPosition = lyricPosition)
+        } else if (isActive) {
+            // Letra "En vivo" (por línea): la línea entera se enciende con brillo.
+            Text(
+                text = line.text,
+                color = Color.White,
+                style = style.copy(
+                    shadow = Shadow(color = Color.White.copy(alpha = 0.45f), offset = Offset.Zero, blurRadius = 22f)
+                )
+            )
         } else {
             Text(
                 text = line.text,

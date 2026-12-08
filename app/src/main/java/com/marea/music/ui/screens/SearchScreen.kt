@@ -224,7 +224,7 @@ fun SearchScreen(
         if (playlist != null) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 120.dp)
+                contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
             ) {
                 item(contentType = "playlist_header") {
                     Column(
@@ -380,7 +380,7 @@ fun SearchScreen(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 120.dp)
+                contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
             ) {
                 if (state.playlists.isNotEmpty()) {
                     item(key = "playlists_row", contentType = "playlists_row") {

@@ -208,7 +208,7 @@ class RecommendationEngine(
                     rawArtist = track.artist,
                     userQuery = targetArtist
                 )
-                explicit && original
+                explicit && original && com.marea.music.data.metadata.SongFilter.isSong(track)
             }
             .distinctBy { normalizeKey(it.artist, it.cleanTitle.ifBlank { it.title }) }
             .take(limit)

@@ -79,7 +79,11 @@ import com.marea.music.ui.components.EffectsSheet
 import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
 import com.marea.music.ui.components.LyricsControls
+import com.marea.music.ui.components.FrostSource
 import com.marea.music.ui.components.LiquidTab
+import com.marea.music.ui.components.LocalBottomInset
+import com.marea.music.ui.components.LocalFrostSource
+import com.marea.music.ui.components.frostSource
 import com.marea.music.ui.components.LiquidTabBar
 import com.marea.music.ui.components.MiniPlayer
 import com.marea.music.ui.components.QueueSheet
@@ -131,6 +135,8 @@ class MainActivity : ComponentActivity() {
                         mutableIntStateOf(if (initialSharedUrl != null) 1 else 0)
                     }
                     var showFullPlayer by remember { mutableStateOf(false) }
+                    // Contenido que el vidrio de la barra y el mini reproductor muestra difuminado.
+                    val frostSource = remember { FrostSource() }
                     // Sube cada vez que se toca la pestaña en la que ya estás: la pantalla vuelve a su inicio.
                     var tabReselect by remember { mutableIntStateOf(0) }
                     var trackForPlaylist by remember { mutableStateOf<TrackItem?>(null) }
@@ -230,7 +236,8 @@ class MainActivity : ComponentActivity() {
 
                     CompositionLocalProvider(
                         LocalIsPremium provides playbackState.isPremium,
-                        LocalPlaybackPosition provides container.playerController.position
+                        LocalPlaybackPosition provides container.playerController.position,
+                        LocalFrostSource provides frostSource
                     ) {
                     Scaffold(
                         containerColor = Color.Transparent,
@@ -265,10 +272,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     ) { innerPadding ->
+                        // El contenido llega hasta abajo y pasa detrás de la barra y el mini
+                        // reproductor, que lo muestran difuminado (vidrio esmerilado).
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalBottomInset provides innerPadding.calculateBottomPadding() + 24.dp
+                        ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(innerPadding)
+                                .frostSource(frostSource)
+                                .padding(top = innerPadding.calculateTopPadding())
                         ) {
                             // Cambio de pestaña suave: la nueva aparece con un leve acercamiento.
                             androidx.compose.animation.AnimatedContent(
@@ -310,7 +323,8 @@ class MainActivity : ComponentActivity() {
                                     weekTopTracks = weekTopTracks,
                                     similarArtists = similarArtists,
                                     onPlayPersonalRadio = viewModel::playPersonalRadio,
-                                    onPlayArtistRadio = viewModel::playArtistRadio
+                                    onPlayArtistRadio = viewModel::playArtistRadio,
+                                    isPlaying = playbackState.isPlaying
                                 )
 
                                 1 -> SearchScreen(
@@ -393,6 +407,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             }
+                        }
                         }
                     }
 

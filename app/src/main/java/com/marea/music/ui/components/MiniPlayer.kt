@@ -95,8 +95,7 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(shape)
-            .background(Glass.fillStrong, shape)
+            .frosted(shape, tint = Glass.frostTint, fallback = Glass.fillStrong)
             .background(Glass.selected, shape)
             .border(1.dp, Glass.border, shape)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }

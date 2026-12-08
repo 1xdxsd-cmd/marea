@@ -29,7 +29,7 @@ También puedes recibir actualizaciones automáticas en Android usando **Obtaini
 
 ## Compilación desde el código fuente
 
-Requisitos: JDK 17+ y Android SDK (`compileSdk = 36`, `minSdk = 24`).
+Requisitos: JDK 17+ y Android SDK (`compileSdk = 36`, `minSdk = 31`, Android 12 o más nuevo).
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug

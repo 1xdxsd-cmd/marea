@@ -99,6 +99,10 @@ object Glass {
     )
     val accent = Brush.linearGradient(listOf(MareaCyan, MareaAccent, MareaAccentDeep))
     val accentHorizontal = Brush.horizontalGradient(listOf(MareaAccentDeep, MareaAccent, MareaCyan))
+    /** Tinte azul noche translúcido sobre el vidrio esmerilado (deja ver lo de atrás difuminado). */
+    val frostTint = Brush.linearGradient(
+        listOf(Color(0x8C182D3F), Color(0xA60D1A24))
+    )
     val selected = Brush.linearGradient(
         listOf(MareaAccent.copy(alpha = 0.22f), MareaCyan.copy(alpha = 0.06f))
     )
@@ -132,6 +136,17 @@ fun Modifier.glow(color: Color = MareaAccent, spread: Dp = 28.dp, alpha: Float =
 /** Fondo de toda la app: azul noche con luces difusas, como agua de noche. */
 @Composable
 fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    // Luces que flotan despacio, como agua de noche: cada una sigue su propio recorrido.
+    val transition = rememberInfiniteTransition(label = "backdrop")
+    val t1 by transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(23_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb1"
+    )
+    val t2 by transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(31_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb2"
+    )
+    val t3 by transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(27_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb3"
+    )
     CompositionLocalProvider(LocalContentColor provides MareaText) {
     Box(
         modifier = modifier
@@ -147,9 +162,10 @@ fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
                         c
                     )
                 }
-                orb(MareaAccent, 0.05f, 0.02f, 0.95f, 0.30f)
-                orb(MareaCyan, 1.0f, 0.38f, 0.70f, 0.12f)
-                orb(MareaViolet, 0.15f, 0.92f, 0.85f, 0.20f)
+                orb(MareaAccent, 0.05f + 0.35f * t1, 0.02f + 0.18f * t2, 0.95f, 0.30f)
+                orb(MareaCyan, 1.0f - 0.30f * t2, 0.38f + 0.22f * t3, 0.70f, 0.13f)
+                orb(MareaViolet, 0.15f + 0.30f * t3, 0.92f - 0.20f * t1, 0.85f, 0.22f)
+                orb(MareaAccentDeep, 0.85f - 0.4f * t1, 0.70f - 0.25f * t3, 0.55f, 0.16f)
             },
         content = content
     )

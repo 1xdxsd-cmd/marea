@@ -1,5 +1,11 @@
 package com.marea.music.ui.screens
 
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,7 +125,8 @@ fun HomeScreen(
     weekTopTracks: List<TrackItem> = emptyList(),
     similarArtists: List<TopArtist> = emptyList(),
     onPlayPersonalRadio: (Boolean) -> Unit = {},
-    onPlayArtistRadio: (String) -> Unit = {}
+    onPlayArtistRadio: (String) -> Unit = {},
+    isPlaying: Boolean = false
 ) {
     var topQuery by remember { mutableStateOf("") }
     // "Tu radio": semanal o mensual.
@@ -138,7 +145,7 @@ fun HomeScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(top = 20.dp, bottom = com.marea.music.ui.components.LocalBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(contentType = "greeting") {
@@ -199,14 +206,35 @@ fun HomeScreen(
             )
         }
 
-        if (dayMix.isNotEmpty()) {
-            item(contentType = "day_mix") {
-                DayMixCard(
-                    tracks = dayMix,
-                    isPlaying = dayMix.any { it.id == currentTrackId },
-                    onPlay = { onPlayTrack(dayMix.first(), dayMix) }
-                )
+        // Escenario: tarjetas grandes que se deslizan con profundidad (mezcla, radios, artistas).
+        val stagePages = buildList {
+            val part = when (com.marea.music.ui.dayPartIndex(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) {
+                0 -> "de la mañana"
+                1 -> "de la tarde"
+                else -> "de la noche"
             }
+            if (dayMix.isNotEmpty()) add(
+                StagePage("HECHA PARA TI", "Tu mezcla $part", dayMix.take(3).joinToString(", ") { it.artist },
+                    dayMix.take(4).map { it.bestCoverUrl }, 0) { onPlayTrack(dayMix.first(), dayMix) }
+            )
+            val radioSeeds = weekTopTracks.ifEmpty { monthTopTracks }.ifEmpty { topTracks }
+            if (radioSeeds.isNotEmpty()) {
+                add(StagePage("RADIO SEMANAL", "Tu semana en Marea", "Tus favoritas y canciones parecidas",
+                    radioSeeds.take(4).map { it.bestCoverUrl }, 1) { onPlayPersonalRadio(true) })
+                add(StagePage("RADIO MENSUAL", "Tu mes en Marea", "Lo que más suena este mes y más",
+                    monthTopTracks.ifEmpty { radioSeeds }.take(4).map { it.bestCoverUrl }, 2) { onPlayPersonalRadio(false) })
+            }
+            recentTracks.firstOrNull()?.let { last ->
+                add(StagePage("SIGUE ESCUCHANDO", last.cleanTitle.ifBlank { last.title }, last.artist,
+                    listOf(last.bestCoverUrl), 3) { onPlayTrack(last, recentTracks) })
+            }
+            topArtists.take(3).forEach { artist ->
+                add(StagePage("RADIO DE ARTISTA", artist.name, "Y artistas parecidos",
+                    listOf(artist.coverUrl), 4) { onPlayArtistRadio(artist.name) })
+            }
+        }
+        if (stagePages.isNotEmpty()) {
+            item(contentType = "stage") { HomeStage(stagePages) }
         }
 
         if (recentTracks.size >= 2) {
@@ -218,10 +246,9 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(recentTracks, key = { "recent_${it.id}" }) { track ->
-                            CoverCard(
-                                title = track.cleanTitle.ifBlank { track.title },
-                                subtitle = track.artist,
-                                coverUrl = track.bestCoverUrl,
+                            VinylItem(
+                                track = track,
+                                spinning = track.id == currentTrackId && isPlaying,
                                 highlighted = track.id == currentTrackId,
                                 onClick = { onPlayTrack(track, recentTracks) }
                             )
@@ -231,16 +258,6 @@ fun HomeScreen(
             }
         }
 
-        topTracks.firstOrNull()?.let { hero ->
-            item(contentType = "hero") {
-                HeroCard(
-                    track = hero,
-                    isPlaying = hero.id == currentTrackId,
-                    onPlay = { onPlayTrack(hero, topTracks) },
-                    onArtistClick = { onArtistClick(hero.artist) }
-                )
-            }
-        }
 
         if (topArtists.isNotEmpty()) {
             item(contentType = "artists") {
@@ -288,7 +305,10 @@ fun HomeScreen(
                     SectionHeader(
                         title = if (radioWeekly) "Tu radio semanal" else "Tu radio mensual",
                         subtitle = if (radioWeekly) "Tus favoritas de la semana y canciones parecidas"
-                        else "Tus favoritas del mes y canciones parecidas"
+                        else "Tus favoritas del mes y canciones parecidas",
+                        actionIcon = Icons.Rounded.PlayArrow,
+                        actionLabel = "Escuchar tu radio",
+                        onAction = { onPlayPersonalRadio(radioWeekly) }
                     )
                     Row(
                         modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
@@ -305,12 +325,7 @@ fun HomeScreen(
                             onClick = { radioWeekly = false }
                         )
                     }
-                    PersonalRadioCard(
-                        weekly = radioWeekly,
-                        tracks = shownTop,
-                        onPlay = { onPlayPersonalRadio(radioWeekly) }
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
             }
             itemsIndexed(shownTop, key = { _, t -> "top_${t.id}" }, contentType = { _, _ -> "top_row" }) { index, track ->
@@ -1021,6 +1036,239 @@ private fun ArtistRadioCard(artist: TopArtist, onPlay: () -> Unit, onOpen: () ->
             color = MareaTextSecondary,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1
+        )
+    }
+}
+
+/** Una tarjeta del escenario de Inicio. [style] elige su degradado. */
+private class StagePage(
+    val kicker: String,
+    val title: String,
+    val subtitle: String,
+    val covers: List<String>,
+    val style: Int,
+    val onPlay: () -> Unit
+)
+
+/**
+ * Escenario de Inicio: tarjetas grandes en carrusel con profundidad 3D. La del centro queda al
+ * frente; las de los lados se inclinan, se encogen y se oscurecen. Idea tomada del inicio
+ * "Olimpo" de Apolo Music.
+ */
+@Composable
+private fun HomeStage(pages: List<StagePage>) {
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+    androidx.compose.foundation.pager.HorizontalPager(
+        state = pagerState,
+        contentPadding = PaddingValues(horizontal = 36.dp),
+        pageSpacing = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(250.dp)
+    ) { page ->
+        val item = pages[page]
+        val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+        val abs = kotlin.math.abs(offset).coerceIn(0f, 1f)
+        StageCard(
+            item = item,
+            modifier = Modifier.graphicsLayer {
+                val scale = 1f - 0.12f * abs
+                scaleX = scale
+                scaleY = scale
+                rotationY = offset * -14f
+                cameraDistance = 14f * density
+                alpha = 1f - 0.45f * abs
+                translationX = offset * 18.dp.toPx()
+            }
+        )
+    }
+}
+
+@Composable
+private fun StageCard(item: StagePage, modifier: Modifier) {
+    val shape = RoundedCornerShape(32.dp)
+    val colors = when (item.style) {
+        0 -> listOf(MareaAccentDeep, MareaAccent, MareaCyan)
+        1 -> listOf(com.marea.music.ui.theme.MareaViolet, MareaAccentDeep, MareaAccent)
+        2 -> listOf(androidx.compose.ui.graphics.Color(0xFF0B4F6C), MareaAccent, com.marea.music.ui.theme.MareaViolet)
+        3 -> listOf(androidx.compose.ui.graphics.Color(0xFF10202B), androidx.compose.ui.graphics.Color(0xFF16293A), MareaAccentDeep)
+        else -> listOf(androidx.compose.ui.graphics.Color(0xFF0378D4), com.marea.music.ui.theme.MareaViolet, androidx.compose.ui.graphics.Color(0xFF0B1720))
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .pressScale(0.97f)
+            .glow(colors[1], spread = 10.dp, alpha = 0.25f)
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(colors), shape)
+            .border(1.dp, Glass.border, shape)
+            .clickable(onClick = item.onPlay)
+    ) {
+        // Portadas: una grande o un mosaico difuminado de fondo + una al frente.
+        val main = item.covers.firstOrNull().orEmpty()
+        if (main.isNotBlank()) {
+            AsyncImage(
+                model = main,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.35f; scaleX = 1.2f; scaleY = 1.2f }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(androidx.compose.ui.graphics.Color.Transparent, colors.first().copy(alpha = 0.92f))
+                    )
+                )
+        )
+        item.covers.take(3).forEachIndexed { i, url ->
+            CoverArt(
+                url = url,
+                shape = RoundedCornerShape(18.dp),
+                requestSize = 360,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = (18 + i * 10).dp, end = (18 + i * 22).dp)
+                    .size((110 - i * 14).dp)
+                    .graphicsLayer {
+                        rotationZ = i * -7f
+                        alpha = 1f - i * 0.2f
+                    }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(20.dp)
+                .padding(end = 70.dp)
+        ) {
+            Text(
+                item.kicker,
+                color = MareaText.copy(alpha = 0.8f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.8.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                item.title,
+                color = MareaText,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = BricolageGrotesque,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                item.subtitle,
+                color = MareaText.copy(alpha = 0.75f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(18.dp)
+                .size(54.dp)
+                .pressScale(0.88f)
+                .glow(MareaCyan, spread = 8.dp, alpha = 0.4f)
+                .clip(CircleShape)
+                .background(MareaText, CircleShape)
+                .clickable(onClick = item.onPlay),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = "Reproducir", tint = MareaAccentDeep, modifier = Modifier.size(30.dp))
+        }
+    }
+}
+
+/** Vinilo: la portada al centro de un disco con surcos; gira si es lo que suena. */
+@Composable
+private fun VinylItem(track: TrackItem, spinning: Boolean, highlighted: Boolean, onClick: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "vinyl")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(6_000, easing = LinearEasing)),
+        label = "vinylAngle"
+    )
+    Column(
+        modifier = Modifier
+            .width(124.dp)
+            .pressScale()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(118.dp)
+                .then(if (highlighted) Modifier.glow(MareaAccent, spread = 10.dp, alpha = 0.4f) else Modifier)
+                .graphicsLayer { rotationZ = if (spinning) angle else 0f }
+                .clip(CircleShape)
+                .background(androidx.compose.ui.graphics.Color(0xFF050A0E))
+                .drawBehind {
+                    // Surcos del disco.
+                    val c = center
+                    for (i in 0 until 7) {
+                        drawCircle(
+                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f),
+                            radius = size.minDimension / 2f - (4 + i * 5).dp.toPx(),
+                            center = c,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                    // Reflejo.
+                    drawCircle(
+                        brush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                            listOf(
+                                androidx.compose.ui.graphics.Color.Transparent,
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
+                                androidx.compose.ui.graphics.Color.Transparent,
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f),
+                                androidx.compose.ui.graphics.Color.Transparent
+                            ),
+                            center = c
+                        ),
+                        radius = size.minDimension / 2f
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            CoverArt(
+                url = track.bestCoverUrl,
+                shape = CircleShape,
+                requestSize = 200,
+                modifier = Modifier.size(58.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MareaBg)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            track.cleanTitle.ifBlank { track.title },
+            color = if (highlighted) MareaCyan else MareaText,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            track.artist,
+            color = MareaTextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

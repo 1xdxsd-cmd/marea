@@ -45,6 +45,7 @@ class RadioQueue(
             .filter { it.id !in queuedIds && key(it) !in queuedKeys }
             .filter { !isSameSong(titleKey(it), seedTitle) && titleKey(it) !in queuedTitles }
             .filter { TitleCleaner.isLikelyOriginalTrack(it.title, it.artist, "") }
+            .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
             .distinctBy { titleKey(it) }
             // Si ya la tienes descargada, suena desde el teléfono.
             .map { downloadedByKey[key(it)] ?: it }

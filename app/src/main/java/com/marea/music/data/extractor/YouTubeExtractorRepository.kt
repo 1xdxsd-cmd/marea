@@ -60,7 +60,9 @@ class YouTubeExtractorRepository {
                     userQuery = query
                 )
             }
-            onlyOriginals.ifEmpty { mapped }
+            // Además, fuera lo que no es canción (podcasts, mixes de horas, entrevistas…).
+            val songs = onlyOriginals.filter { (track, _) -> com.marea.music.data.metadata.SongFilter.isSong(track) }
+            songs.ifEmpty { onlyOriginals.ifEmpty { mapped } }
         } else {
             mapped
         }

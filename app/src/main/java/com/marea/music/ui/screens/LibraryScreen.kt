@@ -238,7 +238,7 @@ fun LibraryScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp)
+                    contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
                 ) {
                     items(currentOpened.tracks, key = { it.id }, contentType = { "track" }) { track ->
                         TrackRow(
@@ -331,7 +331,7 @@ fun LibraryScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 120.dp)
+                        contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
                     ) {
                         items(downloadedTracks, key = { it.id }, contentType = { "track" }) { track ->
                             TrackRow(
@@ -364,7 +364,7 @@ fun LibraryScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 120.dp)
+                            contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
                         ) {
                             items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
                                 Row(
@@ -421,7 +421,7 @@ fun LibraryScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 120.dp)
+                        contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
                     ) {
                         items(activeDownloads, key = { it.id }, contentType = { "track" }) { track ->
                             TrackRow(

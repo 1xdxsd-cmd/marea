@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.marea.music"
-        minSdk = 24
+        minSdk = 31 // Android 12 en adelante: desenfoque real y efectos en todos los teléfonos
         targetSdk = 35
         // El workflow sube estos números en cada compilación para que Android la instale
         // como actualización encima de la anterior (sin borrar la app ni los datos).

@@ -92,8 +92,7 @@ fun LiquidTabBar(tabs: List<LiquidTab>, selected: Int, onSelect: (Int) -> Unit, 
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(shape)
-            .background(Glass.fillStrong, shape)
+            .frosted(shape, tint = Glass.frostTint, fallback = Glass.fillStrong)
             .border(1.dp, Glass.border, shape)
             .padding(6.dp)
     ) {
