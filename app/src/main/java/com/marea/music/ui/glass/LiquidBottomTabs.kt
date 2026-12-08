@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -184,7 +185,7 @@ fun LiquidBottomTabs(
                 pressedScale = 78f / 56f,
                 onDragStarted = {},
                 onDragStopped = {
-                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    val targetIndex = kotlin.math.round(targetValue.toFloat()).toInt().coerceIn(0, tabsCount - 1)
                     // LOCAL CHANGE: the release itself is the selection, and it
                     // is reported even on the tab that is already selected.
                     //
@@ -327,7 +328,12 @@ fun LiquidBottomTabs(
                     .height(height - 8f.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 4f.dp)
-                    .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                    .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        // Tinte del acento sobre los íconos (Compose de Marea no trae colorFilter en graphicsLayer).
+                        drawContent()
+                        drawRect(accentColor, blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 content = content
             )
