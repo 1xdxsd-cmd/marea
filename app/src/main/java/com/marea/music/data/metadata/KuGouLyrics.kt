@@ -32,6 +32,8 @@ class KuGouLyrics(private val http: OkHttpClient) {
             .mapNotNull { candidates.optJSONObject(it) }
             .filter { it.optString("id").isNotEmpty() && it.optString("accesskey").isNotEmpty() }
             .filter { abs(it.optLong("duration") - durationMs) <= MAX_DRIFT_MS }
+            // Que sea esta canción y no otra de la misma duración.
+            .filter { LyricsMatch.matches(it.optString("song"), it.optString("singer"), title, artist) }
             .minByOrNull { abs(it.optLong("duration") - durationMs) }
             ?: return null
         return best.optString("id") to best.optString("accesskey")

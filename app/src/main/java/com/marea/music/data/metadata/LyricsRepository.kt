@@ -72,8 +72,8 @@ class LyricsRepository(
             // Las búsquedas de respaldo arrancan ya, en paralelo, para no sumar esperas.
             // Fuera del scope: si ya hay letra no hay que esperar a que termine.
             val searchJob = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).async {
-                search("track_name=${enc(track)}&artist_name=${enc(artist)}", durationSeconds)
-                    ?: search("q=${enc("$artist $track")}", durationSeconds)
+                search("track_name=${enc(track)}&artist_name=${enc(artist)}", durationSeconds, artist, track)
+                    ?: search("q=${enc("$artist $track")}", durationSeconds, artist, track)
             }
 
             val timed = wordTimed.await()
@@ -115,6 +115,13 @@ class LyricsRepository(
         val ttml = runCatching { JSONObject(body).optString("ttml") }.getOrNull()
             ?.takeIf { it.startsWith("<") } ?: return null
         val lines = TtmlParser.parse(ttml) ?: return null
+        // BetterLyrics busca por nombre: si sus tiempos no cuadran con la duración real, es otra
+        // canción (o una versión distinta) y se descarta.
+        if (durationSeconds > 0) {
+            val lastSung = lines.lastOrNull { it.text.isNotBlank() }?.timeMs ?: return null
+            val durationMs = durationSeconds * 1000L
+            if (lastSung > durationMs + 5_000L || lastSung < durationMs / 2) return null
+        }
         return LyricsResult(
             plainLyrics = null,
             syncedLyrics = null,
@@ -132,12 +139,14 @@ class LyricsRepository(
     }.getOrNull()
 
     /** Si no hay coincidencia exacta, busca y se queda con la más parecida en duración. */
-    private fun search(query: String, durationSeconds: Long): LyricsResult? = runCatching {
+    private fun search(query: String, durationSeconds: Long, artist: String, track: String): LyricsResult? = runCatching {
         val body = get("https://lrclib.net/api/search?$query") ?: return@runCatching null
         val arr = JSONArray(body)
         val candidates = (0 until minOf(arr.length(), 15)).map { arr.getJSONObject(it) }
             .filter { it.optString("plainLyrics").isNotBlank() || it.optString("syncedLyrics").isNotBlank() }
             .filter { durationSeconds <= 0 || abs(it.optDouble("duration", 0.0) - durationSeconds) <= 8 }
+            // Que sea esta canción: mismo título y artista, no solo duración parecida.
+            .filter { LyricsMatch.matches(it.optString("trackName"), it.optString("artistName"), track, artist) }
         val best = candidates.firstOrNull { it.optString("syncedLyrics").isNotBlank() } ?: candidates.firstOrNull()
         best?.toLyrics()
     }.getOrNull()
@@ -183,10 +192,11 @@ class LyricsRepository(
 
     private fun cacheFileFor(artist: String, track: String): File {
         val key = TitleCleaner.normalizeForMatching(artist) + "|" + TitleCleaner.normalizeForMatching(track)
-        return File(cacheDir, sha1(key) + ".json")
+        // "v2_": las letras guardadas antes de validar título y artista ya no se usan.
+        return File(cacheDir, "v2_" + sha1(key) + ".json")
     }
 
-    private fun idCacheFile(trackId: String): File = File(cacheDir, "id_" + sha1(trackId) + ".json")
+    private fun idCacheFile(trackId: String): File = File(cacheDir, "v2_id_" + sha1(trackId) + ".json")
 
     private fun sha1(s: String): String =
         MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

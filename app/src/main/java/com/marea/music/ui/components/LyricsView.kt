@@ -303,16 +303,6 @@ fun LyricsPanel(
             )
         }
 
-        lyrics?.source?.let { source ->
-            if (!isLoading) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Letra: $source",
-                    color = MareaTextSecondary.copy(alpha = 0.6f),
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
     }
 }
 
