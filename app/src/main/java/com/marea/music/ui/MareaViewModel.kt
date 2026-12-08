@@ -251,6 +251,31 @@ class MareaViewModel(
         recs.map { rec -> index.syncKeepingSource(rec) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Tus canciones más escuchadas de esta semana (base de "Tu radio semanal"). */
+    val weekTopTracks: StateFlow<List<TrackItem>> = combine(
+        container.listeningHistory.entries,
+        savedIndex
+    ) { entries, index ->
+        val week = com.marea.music.data.history.currentWeekKey()
+        entries
+            .filter { it.weekKey == week && it.weekPlays > 0 }
+            .sortedWith(compareByDescending<com.marea.music.data.history.PlayedTrack> { it.weekPlays }.thenByDescending { it.lastPlayed })
+            .take(10)
+            .map { index.sync(it.track) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Artistas parecidos a los que más escuchas (para "Artistas similares" en Inicio). */
+    private val _similarArtists = MutableStateFlow<List<TopArtist>>(emptyList())
+    val similarArtists: StateFlow<List<TopArtist>> = _similarArtists.asStateFlow()
+
+    /** Artistas parecidos al de la página de artista abierta. */
+    private val _artistSimilar = MutableStateFlow<List<TopArtist>>(emptyList())
+    val artistSimilar: StateFlow<List<TopArtist>> = _artistSimilar.asStateFlow()
+
+    private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<TopArtist>>()
+    private var similarJob: Job? = null
+    private var radioPrepJob: Job? = null
+
     val artistState: StateFlow<ArtistUiState?> = combine(
         _selectedArtistName,
         downloadedTracks,
@@ -290,7 +315,10 @@ class MareaViewModel(
             topArtists
                 .map { list -> list.take(3).map { it.name } }
                 .distinctUntilChanged()
-                .collect { refreshArtistMix() }
+                .collect {
+                    refreshArtistMix()
+                    refreshSimilarArtists()
+                }
         }
     }
 
@@ -336,6 +364,126 @@ class MareaViewModel(
             _artistMix.value = mixed.distinctBy { it.id }.take(18)
             _isLoadingArtistMix.value = false
         }
+    }
+
+    // --- Radios (estilo Spotify) ---
+
+    /**
+     * "Tu radio semanal" / "Tu radio mensual": tus favoritas de ese periodo intercaladas con
+     * canciones parecidas; al terminar sigue la radio infinita.
+     */
+    fun playPersonalRadio(weekly: Boolean) {
+        val seeds = (if (weekly) weekTopTracks.value else monthTopTracks.value)
+            .ifEmpty { monthTopTracks.value }
+            .ifEmpty { topTracks.value }
+        if (seeds.isEmpty()) {
+            _uiMessage.value = "Escucha algunas canciones y aquí aparecerá tu radio."
+            return
+        }
+        radioPrepJob?.cancel()
+        radioPrepJob = viewModelScope.launch {
+            _uiMessage.value = if (weekly) "Preparando tu radio semanal…" else "Preparando tu radio mensual…"
+            val similar = seeds.take(3).map { seed ->
+                async { runCatching { container.radioQueue.similarTo(seed, seeds, 6) }.getOrDefault(emptyList()) }
+            }.awaitAll()
+            val queue = interleave(listOf(seeds.shuffled()) + similar).distinctBy { it.id }
+            if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
+            playTrack(queue.first(), queue)
+        }
+    }
+
+    /** Radio de un artista: sus canciones mezcladas con las de artistas parecidos. */
+    fun playArtistRadio(rawArtist: String) {
+        val primary = TitleCleaner.extractPrimaryArtist(rawArtist).ifBlank { rawArtist }
+        if (primary.isBlank()) return
+        radioPrepJob?.cancel()
+        radioPrepJob = viewModelScope.launch {
+            _uiMessage.value = "Preparando la radio de $primary…"
+            val own = runCatching {
+                container.recommendationEngine.recommendStrictForArtist(
+                    rawArtist = primary,
+                    downloadedTracks = downloadedTracks.value,
+                    limit = 12
+                )
+            }.getOrDefault(emptyList()).shuffled()
+            if (own.isEmpty()) {
+                _uiMessage.value = "No encontramos canciones de $primary"
+                return@launch
+            }
+            val similar = own.take(2).map { seed ->
+                async { runCatching { container.radioQueue.similarTo(seed, own, 10) }.getOrDefault(emptyList()) }
+            }.awaitAll().flatten()
+                .filter { !TitleCleaner.isExplicitArtistMatch(primary, it.artist, it.title) }
+            // Dos del artista por cada una parecida.
+            val queue = mutableListOf<TrackItem>()
+            var si = 0
+            own.forEachIndexed { i, t ->
+                queue += t
+                if (i % 2 == 1) similar.getOrNull(si++)?.let(queue::add)
+            }
+            queue += similar.drop(si)
+            if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
+            val finalQueue = queue.distinctBy { it.id }
+            playTrack(finalQueue.first(), finalQueue)
+        }
+    }
+
+    private fun refreshSimilarArtists() {
+        val artists = topArtists.value.take(3)
+        if (artists.isEmpty()) {
+            _similarArtists.value = emptyList()
+            return
+        }
+        similarJob?.cancel()
+        similarJob = viewModelScope.launch {
+            val own = artists.map { TitleCleaner.normalizeForMatching(it.name) }.toSet()
+            val all = artists.map { a ->
+                async { runCatching { similarArtistsOf(a.name, emptyList()) }.getOrDefault(emptyList()) }
+            }.awaitAll()
+            _similarArtists.value = interleave(all)
+                .filter { TitleCleaner.normalizeForMatching(it.name) !in own }
+                .distinctBy { TitleCleaner.normalizeForMatching(it.name) }
+                .take(12)
+        }
+    }
+
+    /** Artistas que aparecen junto a [artist] en las canciones relacionadas de YouTube Music. */
+    private suspend fun similarArtistsOf(artist: String, knownSongs: List<TrackItem>): List<TopArtist> {
+        val key = TitleCleaner.normalizeForMatching(artist)
+        similarCache[key]?.let { return it }
+        val seeds = knownSongs.take(2).ifEmpty {
+            runCatching {
+                container.recommendationEngine.recommendStrictForArtist(
+                    rawArtist = artist,
+                    downloadedTracks = emptyList(),
+                    limit = 2
+                )
+            }.getOrDefault(emptyList())
+        }
+        val related = seeds.map { seed ->
+            viewModelScope.async { runCatching { container.radioQueue.similarTo(seed, seeds, 25) }.getOrDefault(emptyList()) }
+        }.awaitAll().flatten()
+        val result = related
+            .groupBy { TitleCleaner.extractPrimaryArtist(it.artist).ifBlank { it.artist } }
+            .filterKeys { it.isNotBlank() && TitleCleaner.normalizeForMatching(it) != key }
+            .map { (name, songs) ->
+                TopArtist(
+                    name = name,
+                    coverUrl = songs.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty(),
+                    plays = songs.size
+                )
+            }
+            .sortedByDescending { it.plays }
+            .take(10)
+        if (result.isNotEmpty()) similarCache[key] = result
+        return result
+    }
+
+    private fun <T> interleave(lists: List<List<T>>): List<T> {
+        val out = mutableListOf<T>()
+        val max = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until max) lists.forEach { l -> l.getOrNull(i)?.let(out::add) }
+        return out
     }
 
     /** Reproduce las canciones de un artista: primero las descargadas y luego las más populares. */
@@ -742,6 +890,7 @@ class MareaViewModel(
         if (primary.isBlank()) return
         _selectedArtistName.value = primary
         _rawArtistRecs.value = emptyList()
+        _artistSimilar.value = emptyList()
         artistJob?.cancel()
         artistJob = viewModelScope.launch {
             _isLoadingArtistRecs.value = true
@@ -754,6 +903,7 @@ class MareaViewModel(
             }.getOrDefault(emptyList())
             _rawArtistRecs.value = recs
             _isLoadingArtistRecs.value = false
+            _artistSimilar.value = runCatching { similarArtistsOf(primary, recs) }.getOrDefault(emptyList())
         }
     }
 
@@ -912,30 +1062,58 @@ class MareaViewModel(
 
     // --- Me gusta (una playlist propia llamada "Me gusta") ---
 
-    /** Ids de las canciones que te gustan. */
-    val likedIds: StateFlow<Set<String>> = localPlaylists
-        .map { lists -> lists.firstOrNull { it.name == LIKED_PLAYLIST }?.tracks?.map { it.id }?.toSet().orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    /**
+     * Canciones que te gustan: sus ids y también "k:artista|título", porque la misma canción puede
+     * llegar con otro id (por ejemplo, desde recomendaciones sin enlace de YouTube).
+     */
+    private val _likedOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val likedIds: StateFlow<Set<String>> = combine(localPlaylists, _likedOverrides) { lists, overrides ->
+        val tracks = lists.firstOrNull { it.name == LIKED_PLAYLIST }?.tracks.orEmpty()
+        val base = tracks.flatMap { listOf(it.id, likeKey(it)) }.toMutableSet()
+        // Lo que acabas de tocar se ve al instante, sin esperar a la base de datos.
+        overrides.forEach { (key, liked) -> if (liked) base += key else base -= key }
+        base
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun isLiked(track: TrackItem, liked: Set<String>): Boolean = track.id in liked || likeKey(track) in liked
 
     fun toggleLike(track: TrackItem) {
+        val nowLiked = !isLiked(track, likedIds.value)
+        _likedOverrides.update { it + (track.id to nowLiked) + (likeKey(track) to nowLiked) }
         viewModelScope.launch(Dispatchers.IO) {
             val liked = dao.observePlaylistsWithTracks().first().firstOrNull { it.playlist.name == LIKED_PLAYLIST }
-            if (liked != null && liked.tracks.any { it.id == track.id }) {
-                dao.removeTrackFromPlaylist(liked.playlist.id, track.id)
+            if (!nowLiked) {
+                if (liked != null) {
+                    liked.tracks
+                        .filter { it.id == track.id || likeKey(it.toDomain()) == likeKey(track) }
+                        .forEach { dao.removeTrackFromPlaylist(liked.playlist.id, it.id) }
+                }
                 _uiMessage.value = "Quitada de Me gusta"
-                return@launch
+            } else {
+                val playlistId = liked?.playlist?.id ?: dao.insertPlaylist(
+                    PlaylistEntity(name = LIKED_PLAYLIST, coverUrl = track.bestCoverUrl, sourceUrl = null)
+                )
+                // Se guarda con el id que tiene ahora, así coincide con la que suena.
+                dao.insertTrackIgnore(TrackEntity.fromDomain(track))
+                dao.insertPlaylistRefs(
+                    listOf(
+                        PlaylistTrackCrossRef(
+                            playlistId = playlistId,
+                            trackId = track.id,
+                            position = -(System.currentTimeMillis() / 1000L).toInt()
+                        )
+                    )
+                )
+                _uiMessage.value = "Agregada a Me gusta"
             }
-            val playlistId = liked?.playlist?.id ?: dao.insertPlaylist(
-                PlaylistEntity(name = LIKED_PLAYLIST, coverUrl = track.bestCoverUrl, sourceUrl = null)
-            )
-            val trackToSave = resolveTrackIfNeeded(track) ?: track
-            dao.insertTrackIgnore(TrackEntity.fromDomain(trackToSave))
-            dao.insertPlaylistRefs(
-                listOf(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackToSave.id, position = 0))
-            )
-            _uiMessage.value = "Agregada a Me gusta"
+            // La base de datos ya refleja el cambio: se suelta el estado provisional.
+            kotlinx.coroutines.delay(800L)
+            _likedOverrides.update { it - track.id - likeKey(track) }
         }
     }
+
+    private fun likeKey(track: TrackItem): String =
+        "k:" + TitleCleaner.matchKey(track.artist, track.cleanTitle.ifBlank { track.title })
 
     fun setSleepTimer(minutes: Int) = container.playerController.setSleepTimer(minutes)
     fun setSleepAtTrackEnd() = container.playerController.setSleepAtTrackEnd()
@@ -959,10 +1137,19 @@ class MareaViewModel(
         }
         lyricsJob = viewModelScope.launch {
             _isLoadingLyrics.value = true
+            // Con la duración real del audio se elige la letra de esa misma versión (si no, una
+            // versión con intro o en vivo queda desfasada). Se espera un momento a que el
+            // reproductor la conozca.
+            val realSeconds = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                container.playerController.uiState
+                    .first { it.currentTrack?.id == track.id && !it.isBuffering && it.durationMs > 0 }
+                    .durationMs / 1000L
+            }
+            val durationSeconds = realSeconds?.takeIf { it > 0 } ?: track.durationSeconds
             val result = container.lyricsRepository.fetchLyrics(
                 artist = track.artist,
                 title = track.cleanTitle.ifBlank { track.title },
-                durationSeconds = track.durationSeconds,
+                durationSeconds = durationSeconds,
                 // La letra guardada al descargar se encuentra también por el id de la descarga.
                 trackIds = listOfNotNull(track.id, savedIndex.value.match(track)?.id)
             )

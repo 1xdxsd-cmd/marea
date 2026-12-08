@@ -22,8 +22,20 @@ data class PlayedTrack(
     val lastPlayed: Long,
     /** Mes de las reproducciones de [monthPlays], como 202612. */
     val monthKey: Int = 0,
-    val monthPlays: Int = 0
+    val monthPlays: Int = 0,
+    /** Semana de las reproducciones de [weekPlays], como 202650 (año + semana). */
+    val weekKey: Int = 0,
+    val weekPlays: Int = 0
 )
+
+/** Semana actual como número AAAASS. */
+fun currentWeekKey(now: Long = System.currentTimeMillis()): Int {
+    val c = java.util.Calendar.getInstance().apply {
+        firstDayOfWeek = java.util.Calendar.MONDAY
+        timeInMillis = now
+    }
+    return c.get(java.util.Calendar.YEAR) * 100 + c.get(java.util.Calendar.WEEK_OF_YEAR)
+}
 
 /** Mes actual como número AAAAMM. */
 fun currentMonthKey(now: Long = System.currentTimeMillis()): Int {
@@ -57,6 +69,7 @@ class ListeningHistory(context: Context) {
         if (track.id.isBlank() || track.cleanTitle.isBlank() && track.title.isBlank()) return
         val now = System.currentTimeMillis()
         val month = currentMonthKey(now)
+        val week = currentWeekKey(now)
         _entries.update { list ->
             val existing = list.firstOrNull { it.track.id == track.id }
             val updated = if (existing != null) {
@@ -65,10 +78,15 @@ class ListeningHistory(context: Context) {
                     plays = existing.plays + 1,
                     lastPlayed = now,
                     monthKey = month,
-                    monthPlays = if (existing.monthKey == month) existing.monthPlays + 1 else 1
+                    monthPlays = if (existing.monthKey == month) existing.monthPlays + 1 else 1,
+                    weekKey = week,
+                    weekPlays = if (existing.weekKey == week) existing.weekPlays + 1 else 1
                 )
             } else {
-                PlayedTrack(track = track, plays = 1, lastPlayed = now, monthKey = month, monthPlays = 1)
+                PlayedTrack(
+                    track = track, plays = 1, lastPlayed = now,
+                    monthKey = month, monthPlays = 1, weekKey = week, weekPlays = 1
+                )
             }
             (listOf(updated) + list.filter { it.track.id != track.id }).take(MAX_ENTRIES)
         }
@@ -98,7 +116,9 @@ class ListeningHistory(context: Context) {
                     plays = maxOf(prev.plays, e.plays),
                     lastPlayed = maxOf(prev.lastPlayed, e.lastPlayed),
                     monthKey = maxOf(prev.monthKey, e.monthKey),
-                    monthPlays = if (prev.monthKey >= e.monthKey) prev.monthPlays else e.monthPlays
+                    monthPlays = if (prev.monthKey >= e.monthKey) prev.monthPlays else e.monthPlays,
+                    weekKey = maxOf(prev.weekKey, e.weekKey),
+                    weekPlays = if (prev.weekKey >= e.weekKey) prev.weekPlays else e.weekPlays
                 )
             }
             byId.values.sortedByDescending { it.lastPlayed }.take(MAX_ENTRIES)
@@ -145,7 +165,9 @@ class ListeningHistory(context: Context) {
                 plays = o.optInt("plays", 1),
                 lastPlayed = o.optLong("last"),
                 monthKey = o.optInt("month", 0),
-                monthPlays = o.optInt("monthPlays", 0)
+                monthPlays = o.optInt("monthPlays", 0),
+                weekKey = o.optInt("week", 0),
+                weekPlays = o.optInt("weekPlays", 0)
             )
         }
 
@@ -167,6 +189,8 @@ class ListeningHistory(context: Context) {
                         .put("last", p.lastPlayed)
                         .put("month", p.monthKey)
                         .put("monthPlays", p.monthPlays)
+                        .put("week", p.weekKey)
+                        .put("weekPlays", p.weekPlays)
                 )
             }
             return arr

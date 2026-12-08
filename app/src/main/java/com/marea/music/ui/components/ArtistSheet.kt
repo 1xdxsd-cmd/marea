@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -41,6 +43,7 @@ import com.marea.music.ui.theme.MareaTextSecondary
 import com.marea.music.ui.theme.MareaCyan
 import com.marea.music.ui.theme.MareaText
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
@@ -52,6 +55,9 @@ import com.marea.music.ui.theme.MareaOnAccent
 @Composable
 fun ArtistSheet(
     state: ArtistUiState,
+    similarArtists: List<com.marea.music.data.history.TopArtist> = emptyList(),
+    onPlayRadio: () -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
     currentTrackId: String?,
     onDismiss: () -> Unit,
     onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
@@ -131,6 +137,14 @@ fun ArtistSheet(
                             )
                             Spacer(Modifier.width(10.dp))
                             GlassIconButton(
+                                icon = Icons.Rounded.Radio,
+                                contentDescription = "Radio de ${state.artistName}",
+                                onClick = onPlayRadio,
+                                size = 52.dp,
+                                tint = MareaCyan
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            GlassIconButton(
                                 icon = Icons.Rounded.Shuffle,
                                 contentDescription = "Aleatorio",
                                 onClick = { onPlayShuffled(allArtistTracks) },
@@ -146,6 +160,51 @@ fun ArtistSheet(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 80.dp)
             ) {
+                if (similarArtists.isNotEmpty()) {
+                    item(contentType = "similar") {
+                        Column {
+                            GlassSectionTitle(
+                                title = "Artistas similares",
+                                subtitle = "Toca para ver, o escucha su radio",
+                                modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+                            )
+                            androidx.compose.foundation.lazy.LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                items(similarArtists, key = { "sim_${it.name}" }) { artist ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(84.dp)
+                                            .pressScale()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onOpenArtist(artist.name) },
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        CoverArt(
+                                            url = artist.coverUrl,
+                                            modifier = Modifier
+                                                .size(76.dp)
+                                                .border(2.dp, Glass.accent, CircleShape),
+                                            shape = CircleShape,
+                                            requestSize = 240,
+                                            fallback = Icons.Rounded.Person
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            artist.name,
+                                            color = MareaText,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(contentType = "header") {
                     GlassSectionTitle(
                         title = "Descargadas",

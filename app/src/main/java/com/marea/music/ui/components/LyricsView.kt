@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -77,7 +78,11 @@ data class LyricsControls(
     val onAdjustOffset: (Long) -> Unit = {},
     val onResetOffset: () -> Unit = {},
     val onToggleTranslation: () -> Unit = {},
-    val onShareLines: (List<String>) -> Unit = {}
+    val onShareLines: (List<String>) -> Unit = {},
+    val title: String = "",
+    val artist: String = "",
+    val coverUrl: String = "",
+    val onTogglePlayPause: () -> Unit = {}
 )
 
 /**
@@ -94,8 +99,12 @@ fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean, speed: Float = 
         state.longValue = base
         if (!isPlaying) return@LaunchedEffect
         val startNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now -> state.longValue = base + ((now - startNanos) / 1_000_000L * speed).toLong() }
+        var elapsed = 0L
+        while (elapsed < 400L) {
+            withFrameNanos { now ->
+                elapsed = ((now - startNanos) / 1_000_000L).coerceAtMost(400L)
+                state.longValue = base + (elapsed * speed).toLong()
+            }
         }
     }
     return state
@@ -131,13 +140,9 @@ fun LyricsPanel(
     val active by remember(synced, lyricPosition) {
         derivedStateOf { LrcParser.activeIndex(synced, lyricPosition.value) }
     }
-    val listState = rememberLazyListState()
     var selected by remember(lyrics) { mutableStateOf<List<Int>>(emptyList()) }
     val selecting = selected.isNotEmpty()
-
-    LaunchedEffect(active, synced, selecting) {
-        if (synced.isNotEmpty() && !selecting) listState.animateScrollToItem((active - 1).coerceAtLeast(0))
-    }
+    var fullScreen by remember { mutableStateOf(false) }
 
     val translation = controls.translation.takeIf { controls.showTranslation }
 
@@ -165,7 +170,17 @@ fun LyricsPanel(
                     color = MareaText,
                     modifier = Modifier.weight(1f)
                 )
-                if (synced.isNotEmpty()) NeonTag(if (synced.any { it.words.isNotEmpty() }) "Palabra a palabra" else "En vivo")
+                if (synced.isNotEmpty()) {
+                    NeonTag(if (synced.any { it.words.isNotEmpty() }) "Palabra a palabra" else "En vivo")
+                    Spacer(Modifier.width(8.dp))
+                    GlassIconButton(
+                        icon = Icons.Rounded.OpenInFull,
+                        contentDescription = "Letra en pantalla completa",
+                        onClick = { fullScreen = true },
+                        size = 34.dp,
+                        iconSize = 16.dp
+                    )
+                }
             }
             val hasText = synced.isNotEmpty() || plainLines.any { it.isNotBlank() }
             if (hasText && !isLoading) {
@@ -221,35 +236,21 @@ fun LyricsPanel(
                 CircularProgressIndicator(color = MareaCyan, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
             }
 
-            synced.isNotEmpty() -> LazyColumn(
-                state = listState,
+            synced.isNotEmpty() -> AppleLyricsList(
+                lines = synced,
+                lyricPosition = lyricPosition,
+                active = active,
+                translation = translation,
+                selected = selected,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
-                    .fadingEdges(top = 0.08f, bottom = 0.22f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                itemsIndexed(synced) { index, line ->
-                    SyncedLine(
-                        line = line,
-                        index = index,
-                        active = active,
-                        lines = synced,
-                        lyricPosition = lyricPosition,
-                        translation = translation?.getOrNull(index),
-                        isSelected = index in selected,
-                        selecting = selecting,
-                        modifier = Modifier.combinedClickable(
-                            onClick = {
-                                if (selecting) onLineSelectTap(index)
-                                else onSeekTo((line.timeMs - controls.offsetMs).coerceAtLeast(0L))
-                            },
-                            onLongClick = { onLineLongPress(index) }
-                        )
-                    )
-                }
-                item { Spacer(Modifier.height(120.dp)) }
-            }
+                    .height(360.dp),
+                onLineClick = { index ->
+                    if (selecting) onLineSelectTap(index)
+                    else onSeekTo((synced[index].timeMs - controls.offsetMs).coerceAtLeast(0L))
+                },
+                onLineLongClick = { index -> onLineLongPress(index) }
+            )
 
             plainLines.any { it.isNotBlank() } -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 plainLines.forEachIndexed { index, text ->
@@ -284,6 +285,19 @@ fun LyricsPanel(
             )
         }
 
+        if (fullScreen && synced.isNotEmpty()) {
+            LyricsFullScreen(
+                lines = synced,
+                lyricPosition = lyricPosition,
+                active = active,
+                translation = translation,
+                controls = controls,
+                isPlaying = isPlaying,
+                onSeekTo = onSeekTo,
+                onDismiss = { fullScreen = false }
+            )
+        }
+
         lyrics?.source?.let { source ->
             if (!isLoading) {
                 Spacer(Modifier.height(8.dp))
@@ -293,107 +307,6 @@ fun LyricsPanel(
                     style = MaterialTheme.typography.labelSmall
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun SyncedLine(
-    line: LyricLine,
-    index: Int,
-    active: Int,
-    lines: List<LyricLine>,
-    lyricPosition: State<Long>,
-    translation: String?,
-    isSelected: Boolean,
-    selecting: Boolean,
-    modifier: Modifier
-) {
-    val isActive = index == active
-    val distance = abs(index - active)
-    val scale by animateFloatAsState(if (isActive) 1f else 0.94f, label = "lyricScale")
-    val blurRadius = if (selecting || isActive || Build.VERSION.SDK_INT < 31) 0.dp else (distance.coerceAtMost(3) * 1.1f).dp
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) MareaCyan.copy(alpha = 0.14f) else Color.Transparent)
-            .then(modifier)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0f, 0.5f)
-            }
-            .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
-            .padding(vertical = 2.dp, horizontal = 4.dp)
-    ) {
-        if (line.text.isBlank()) {
-            // Pausa instrumental: tres puntos que respiran mientras no hay voz.
-            InstrumentalDots(active = isActive)
-        } else if (isActive) {
-            // Solo la línea activa lee la posición a 60 fps.
-            val progress = LrcParser.lineProgress(lines, index, lyricPosition.value)
-            KaraokeText(text = line.text, progress = progress)
-        } else {
-            Text(
-                text = line.text,
-                style = lyricStyle(bold = false),
-                color = if (index < active) MareaTextSecondary.copy(alpha = 0.40f) else MareaTextSecondary.copy(alpha = 0.72f)
-            )
-        }
-        if (!translation.isNullOrBlank() && line.text.isNotBlank()) {
-            Text(
-                translation,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MareaCyan.copy(alpha = if (isActive) 0.95f else 0.55f),
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun lyricStyle(bold: Boolean) = MaterialTheme.typography.titleLarge.copy(
-    fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Bold,
-    fontSize = 22.sp,
-    lineHeight = 28.sp
-)
-
-/** La línea que suena: lo ya cantado en blanco brillante y lo que falta más tenue. */
-@Composable
-private fun KaraokeText(text: String, progress: Float) {
-    val sungChars = (text.length * progress).toInt().coerceIn(0, text.length)
-    val annotated = buildAnnotatedString {
-        withStyle(SpanStyle(color = MareaText)) { append(text.substring(0, sungChars)) }
-        withStyle(SpanStyle(color = MareaText.copy(alpha = 0.45f))) { append(text.substring(sungChars)) }
-    }
-    Text(text = annotated, style = lyricStyle(bold = true))
-}
-
-@Composable
-private fun InstrumentalDots(active: Boolean) {
-    val transition = rememberInfiniteTransition(label = "instrumental")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1_200), RepeatMode.Restart),
-        label = "dotsPhase"
-    )
-    Row(
-        modifier = Modifier.height(28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        repeat(3) { i ->
-            val local = ((phase * 3f) - i).let { if (it < 0f) it + 3f else it }
-            val lit = active && local in 0f..1f
-            Box(
-                modifier = Modifier
-                    .size(if (lit) 10.dp else 8.dp)
-                    .clip(CircleShape)
-                    .background(if (active) MareaText.copy(alpha = if (lit) 1f else 0.45f) else MareaTextSecondary.copy(alpha = 0.4f))
-            )
         }
     }
 }

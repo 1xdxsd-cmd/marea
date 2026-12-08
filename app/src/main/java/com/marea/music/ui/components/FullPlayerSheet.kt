@@ -173,7 +173,7 @@ fun FullPlayerSheet(
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
-                            .glow(MareaAccent, spread = 36.dp, alpha = 0.40f)
+                            .coverAura(coverTint, playing = playbackState.isPlaying)
                     ) {
                         CoverArt(
                             url = track.bestCoverUrl,
@@ -470,6 +470,7 @@ private fun PlayerControls(
         Box(
             modifier = Modifier
                 .size(82.dp)
+                .pressScale(0.9f)
                 .glow(MareaAccent, spread = 22.dp, alpha = pulse)
                 .clip(CircleShape)
                 .background(Glass.accent, CircleShape)
@@ -484,12 +485,24 @@ private fun PlayerControls(
                     strokeWidth = 3.dp
                 )
             } else {
-                Icon(
-                    imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (playbackState.isPlaying) "Pausar" else "Reproducir",
-                    tint = MareaOnAccent,
-                    modifier = Modifier.size(42.dp)
-                )
+                // Play ⇄ pausa con un giro y escala suaves.
+                androidx.compose.animation.AnimatedContent(
+                    targetState = playbackState.isPlaying,
+                    transitionSpec = {
+                        (androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = 500f), initialScale = 0.6f) +
+                            androidx.compose.animation.fadeIn(tween(120))) togetherWith
+                            (androidx.compose.animation.scaleOut(tween(120), targetScale = 0.6f) +
+                                androidx.compose.animation.fadeOut(tween(100)))
+                    },
+                    label = "playIcon"
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) "Pausar" else "Reproducir",
+                        tint = MareaOnAccent,
+                        modifier = Modifier.size(42.dp)
+                    )
+                }
             }
         }
 
@@ -553,6 +566,7 @@ private fun PlayerPill(
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
+            .pressScale(0.93f)
             .clip(shape)
             .background(if (active) Glass.selected else Glass.fill, shape)
             .border(1.dp, Glass.border, shape)

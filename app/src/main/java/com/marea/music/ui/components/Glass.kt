@@ -253,6 +253,7 @@ fun GlassIconButton(
     Box(
         modifier = modifier
             .size(size)
+            .pressScale(0.9f)
             .clip(CircleShape)
             .background(if (active) Glass.selected else Glass.fill, CircleShape)
             .border(1.dp, Glass.border, CircleShape)
@@ -281,6 +282,7 @@ fun GlowButton(
     Box(
         modifier = modifier
             .height(52.dp)
+            .pressScale(0.96f)
             .then(if (enabled) Modifier.glow(MareaAccent, spread = 6.dp, alpha = 0.35f) else Modifier)
             .clip(RoundedCornerShape(26.dp))
             .background(
@@ -327,6 +329,7 @@ fun GlassChip(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
+            .pressScale(0.94f)
             .clip(shape)
             .background(if (selected) Glass.selected else Glass.fill, shape)
             .border(1.dp, if (selected) Glass.accent else Glass.border, shape)

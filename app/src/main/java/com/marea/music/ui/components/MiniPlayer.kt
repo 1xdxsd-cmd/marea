@@ -177,6 +177,7 @@ fun MiniPlayer(
             Box(
                 modifier = Modifier
                     .size(42.dp)
+                    .pressScale(0.88f)
                     .glow(MareaAccent, spread = 6.dp, alpha = 0.35f)
                     .clip(CircleShape)
                     .background(Glass.accent, CircleShape)

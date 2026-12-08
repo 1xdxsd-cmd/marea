@@ -56,6 +56,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,8 @@ import com.marea.music.ui.components.EffectsSheet
 import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
 import com.marea.music.ui.components.LyricsControls
+import com.marea.music.ui.components.LiquidTab
+import com.marea.music.ui.components.LiquidTabBar
 import com.marea.music.ui.components.MiniPlayer
 import com.marea.music.ui.components.QueueSheet
 import com.marea.music.ui.components.SleepTimerSheet
@@ -161,6 +164,9 @@ class MainActivity : ComponentActivity() {
                     val recentTracks by viewModel.recentTracks.collectAsState()
                     val monthTopTracks by viewModel.monthTopTracks.collectAsState()
                     val dayMix by viewModel.dayMix.collectAsState()
+                    val weekTopTracks by viewModel.weekTopTracks.collectAsState()
+                    val similarArtists by viewModel.similarArtists.collectAsState()
+                    val artistSimilar by viewModel.artistSimilar.collectAsState()
                     val topArtists by viewModel.topArtists.collectAsState()
                     val artistMix by viewModel.artistMix.collectAsState()
                     val isLoadingArtistMix by viewModel.isLoadingArtistMix.collectAsState()
@@ -264,7 +270,19 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         ) {
-                            when (selectedTab) {
+                            // Cambio de pestaña suave: la nueva aparece con un leve acercamiento.
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 60)) +
+                                        androidx.compose.animation.scaleIn(
+                                            androidx.compose.animation.core.tween(280),
+                                            initialScale = 0.97f
+                                        )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                                },
+                                label = "tabs"
+                            ) { shownTab ->
+                            when (shownTab) {
                                 0 -> HomeScreen(
                                     userName = (accessState as? AccessState.SignedIn)?.name.orEmpty(),
                                     playlists = localPlaylists,
@@ -288,7 +306,11 @@ class MainActivity : ComponentActivity() {
                                     recentTracks = recentTracks,
                                     monthTopTracks = monthTopTracks,
                                     dayMix = dayMix,
-                                    scrollToTopSignal = tabReselect
+                                    scrollToTopSignal = tabReselect,
+                                    weekTopTracks = weekTopTracks,
+                                    similarArtists = similarArtists,
+                                    onPlayPersonalRadio = viewModel::playPersonalRadio,
+                                    onPlayArtistRadio = viewModel::playArtistRadio
                                 )
 
                                 1 -> SearchScreen(
@@ -370,6 +392,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                            }
                         }
                     }
 
@@ -404,10 +427,14 @@ class MainActivity : ComponentActivity() {
                                 isTranslating = isTranslating,
                                 onAdjustOffset = viewModel::adjustLyricsOffset,
                                 onResetOffset = viewModel::resetLyricsOffset,
-                                onToggleTranslation = viewModel::toggleLyricsTranslation
+                                onToggleTranslation = viewModel::toggleLyricsTranslation,
+                                title = synced?.let { it.cleanTitle.ifBlank { it.title } }.orEmpty(),
+                                artist = synced?.artist.orEmpty(),
+                                coverUrl = synced?.bestCoverUrl.orEmpty(),
+                                onTogglePlayPause = viewModel::togglePlayPause
                             ),
                             onOpenEffects = { showEffects = true },
-                            isLiked = synced?.id?.let { it in likedIds } == true,
+                            isLiked = synced?.let { viewModel.isLiked(it, likedIds) } == true,
                             onToggleLike = viewModel::toggleLike,
                             onOpenQueue = { showQueue = true }
                         )
@@ -444,6 +471,9 @@ class MainActivity : ComponentActivity() {
                     artistState?.let { currentArtist ->
                         ArtistSheet(
                             state = currentArtist,
+                            similarArtists = artistSimilar,
+                            onPlayRadio = { viewModel.playArtistRadio(currentArtist.artistName) },
+                            onOpenArtist = viewModel::openArtistPage,
                             currentTrackId = playbackState.currentTrack?.id,
                             onDismiss = viewModel::closeArtistPage,
                             onPlayTrack = viewModel::playTrack,
@@ -533,49 +563,9 @@ private val NAV_DESTINATIONS = listOf(
 /** Barra de navegación flotante de cristal; la pestaña activa se ilumina. */
 @Composable
 private fun GlassNavBar(selected: Int, onSelect: (Int) -> Unit) {
-    val shape = RoundedCornerShape(28.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(shape)
-            .background(Glass.fillStrong, shape)
-            .border(1.dp, Glass.border, shape)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        NAV_DESTINATIONS.forEachIndexed { index, dest ->
-            val isSelected = index == selected
-            val itemShape = RoundedCornerShape(22.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(itemShape)
-                    .then(
-                        if (isSelected) Modifier.background(Glass.selected, itemShape) else Modifier
-                    )
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = dest.icon,
-                    contentDescription = dest.label,
-                    tint = if (isSelected) MareaCyan else MareaTextSecondary,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .then(if (isSelected) Modifier.glow(MareaAccent, spread = 8.dp, alpha = 0.45f) else Modifier)
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = dest.label,
-                    color = if (isSelected) MareaText else MareaTextSecondary,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                    )
-                )
-            }
-        }
-    }
+    LiquidTabBar(
+        tabs = NAV_DESTINATIONS.map { LiquidTab(it.label, it.icon) },
+        selected = selected,
+        onSelect = onSelect
+    )
 }

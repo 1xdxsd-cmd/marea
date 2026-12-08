@@ -37,6 +37,7 @@ class LyricsRepository(
         .readTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
+    private val kuGou = KuGouLyrics(http)
 
     suspend fun fetchLyrics(
         artist: String,
@@ -45,7 +46,8 @@ class LyricsRepository(
         trackIds: List<String> = emptyList()
     ): LyricsResult? = withContext(Dispatchers.IO) {
         val (cleanArtist, cleanTrack) = TitleCleaner.extractArtistAndTrack(title, artist)
-        val keyFile = cacheFileFor(cleanArtist, cleanTrack)
+        // La duración es parte de la llave: otra versión (más larga, en vivo) tiene otros tiempos.
+        val keyFile = cacheFileFor(cleanArtist, cleanTrack + if (durationSeconds > 0) "#${durationSeconds / 5}" else "")
         val idFiles = trackIds.filter { it.isNotBlank() }.distinct().map { idCacheFile(it) }
 
         (idFiles + keyFile).firstNotNullOfOrNull { readCache(it) }?.let { cached ->
@@ -66,12 +68,22 @@ class LyricsRepository(
         coroutineScope {
             val wordTimed = async { runCatching { betterLyrics(artist, track, durationSeconds) }.getOrNull() }
             val exactJob = async { lrclibExact(artist, track, durationSeconds) }
+            val kuGouJob = async { runCatching { kuGou.lyrics(track, primaryArtist(artist), durationSeconds) }.getOrNull() }
 
             val timed = wordTimed.await()
             val exact = exactJob.await()
-            // Con palabras marcadas gana BetterLyrics; si no, la letra sincronizada de LRCLIB.
+            val kuGouLrc = kuGouJob.await()
+            // Con palabras marcadas gana BetterLyrics, luego KuGou (misma duración ±4 s);
+            // si no, la letra sincronizada de LRCLIB.
             if (timed != null && timed.timedLines?.any { it.words.isNotEmpty() } == true) {
                 return@coroutineScope timed.copy(plainLyrics = exact?.plainLyrics)
+            }
+            if (kuGouLrc != null) {
+                return@coroutineScope LyricsResult(
+                    plainLyrics = exact?.plainLyrics,
+                    syncedLyrics = kuGouLrc,
+                    source = "KuGou"
+                )
             }
             if (exact?.syncedLyrics != null) return@coroutineScope exact
             if (timed != null) return@coroutineScope timed.copy(plainLyrics = exact?.plainLyrics)

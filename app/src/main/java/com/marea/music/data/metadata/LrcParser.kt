@@ -84,6 +84,28 @@ object LrcParser {
     }
 
     /**
+     * Palabras con su momento para la línea [index]. Si la fuente no las marca, se reparte el
+     * tiempo hasta la línea siguiente según el largo de cada palabra: así toda letra sincronizada
+     * se ilumina palabra por palabra.
+     */
+    fun wordsFor(lines: List<LyricLine>, index: Int): List<LyricWord> {
+        val line = lines.getOrNull(index) ?: return emptyList()
+        if (line.words.isNotEmpty()) return line.words
+        val pieces = line.text.split(' ').filter { it.isNotBlank() }
+        if (pieces.isEmpty()) return emptyList()
+        val next = lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 5_000L)
+        val span = ((next - line.timeMs) * 0.85f).coerceIn(600f, 8_000f)
+        val totalChars = pieces.sumOf { it.length + 1 }.toFloat()
+        var cursor = line.timeMs.toFloat()
+        return pieces.map { piece ->
+            val dur = span * (piece.length + 1) / totalChars
+            val word = LyricWord(cursor.toLong(), (cursor + dur).toLong(), piece)
+            cursor += dur
+            word
+        }
+    }
+
+    /**
      * Cuánto de la línea [index] ya se cantó (0..1) en [positionMs]. Con marcas por palabra es
      * exacto; si no, se reparte el tiempo hasta la línea siguiente según el largo de cada palabra.
      */

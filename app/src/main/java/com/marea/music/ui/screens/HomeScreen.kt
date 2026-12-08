@@ -72,6 +72,8 @@ import com.marea.music.domain.model.LocalPlaylist
 import com.marea.music.domain.model.TrackItem
 import com.marea.music.ui.components.ArtworkBackdrop
 import com.marea.music.ui.components.CoverArt
+import com.marea.music.ui.components.pressScale
+import com.marea.music.ui.theme.MareaAccentDeep
 import com.marea.music.ui.components.Glass
 import com.marea.music.ui.components.GlassIconButton
 import com.marea.music.ui.components.GlassSectionTitle
@@ -113,12 +115,18 @@ fun HomeScreen(
     recentTracks: List<TrackItem> = emptyList(),
     monthTopTracks: List<TrackItem> = emptyList(),
     dayMix: List<TrackItem> = emptyList(),
-    scrollToTopSignal: Int = 0
+    scrollToTopSignal: Int = 0,
+    weekTopTracks: List<TrackItem> = emptyList(),
+    similarArtists: List<TopArtist> = emptyList(),
+    onPlayPersonalRadio: (Boolean) -> Unit = {},
+    onPlayArtistRadio: (String) -> Unit = {}
 ) {
     var topQuery by remember { mutableStateOf("") }
-    // "Tu top": este mes o desde siempre.
-    var topThisMonth by remember { mutableStateOf(true) }
-    val shownTop = if (topThisMonth && monthTopTracks.isNotEmpty()) monthTopTracks else topTracks
+    // "Tu radio": semanal o mensual.
+    var radioWeekly by remember { mutableStateOf(true) }
+    val shownTop = (if (radioWeekly) weekTopTracks else monthTopTracks)
+        .ifEmpty { monthTopTracks }
+        .ifEmpty { topTracks }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Tocar "Inicio" estando en Inicio regresa arriba.
     androidx.compose.runtime.LaunchedEffect(scrollToTopSignal) {
@@ -237,16 +245,36 @@ fun HomeScreen(
         if (topArtists.isNotEmpty()) {
             item(contentType = "artists") {
                 Column {
-                    SectionHeader("Tus artistas")
+                    SectionHeader("Radios de tus artistas", subtitle = "Cada artista con otros parecidos")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(topArtists, key = { "radio_${it.name}" }) { artist ->
+                            ArtistRadioCard(
+                                artist = artist,
+                                onPlay = { onPlayArtistRadio(artist.name) },
+                                onOpen = { onArtistClick(artist.name) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (similarArtists.isNotEmpty()) {
+            item(contentType = "similar_artists") {
+                Column {
+                    SectionHeader("Artistas similares", subtitle = "Parecidos a lo que más escuchas")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(topArtists, key = { it.name }) { artist ->
+                        items(similarArtists, key = { "similar_${it.name}" }) { artist ->
                             ArtistBubble(
                                 artist = artist,
                                 onOpen = { onArtistClick(artist.name) },
-                                onPlay = { onPlayArtist(artist.name) }
+                                onPlay = { onPlayArtistRadio(artist.name) }
                             )
                         }
                     }
@@ -258,29 +286,31 @@ fun HomeScreen(
             item(contentType = "top_header") {
                 Column {
                     SectionHeader(
-                        title = "Tu top",
-                        subtitle = if (shownTop === monthTopTracks) "Lo que más escuchas este mes" else "Lo que más has escuchado",
-                        actionIcon = Icons.Rounded.PlayArrow,
-                        actionLabel = "Reproducir tu top",
-                        onAction = { onPlayTrack(shownTop.first(), shownTop) }
+                        title = if (radioWeekly) "Tu radio semanal" else "Tu radio mensual",
+                        subtitle = if (radioWeekly) "Tus favoritas de la semana y canciones parecidas"
+                        else "Tus favoritas del mes y canciones parecidas"
                     )
-                    if (monthTopTracks.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            com.marea.music.ui.components.GlassChip(
-                                text = "Este mes",
-                                selected = topThisMonth,
-                                onClick = { topThisMonth = true }
-                            )
-                            com.marea.music.ui.components.GlassChip(
-                                text = "Siempre",
-                                selected = !topThisMonth,
-                                onClick = { topThisMonth = false }
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.marea.music.ui.components.GlassChip(
+                            text = "Semanal",
+                            selected = radioWeekly,
+                            onClick = { radioWeekly = true }
+                        )
+                        com.marea.music.ui.components.GlassChip(
+                            text = "Mensual",
+                            selected = !radioWeekly,
+                            onClick = { radioWeekly = false }
+                        )
                     }
+                    PersonalRadioCard(
+                        weekly = radioWeekly,
+                        tracks = shownTop,
+                        onPlay = { onPlayPersonalRadio(radioWeekly) }
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
             }
             itemsIndexed(shownTop, key = { _, t -> "top_${t.id}" }, contentType = { _, _ -> "top_row" }) { index, track ->
@@ -666,6 +696,7 @@ private fun CoverCard(
     Column(
         modifier = Modifier
             .width(152.dp)
+            .pressScale()
             .glass(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .padding(6.dp)
@@ -847,5 +878,149 @@ private fun DayMixCard(tracks: List<TrackItem>, isPlaying: Boolean, onPlay: () -
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Reproducir mezcla", tint = MareaOnAccent)
             }
         }
+    }
+}
+
+/** Tarjeta grande de "Tu radio semanal / mensual" con portadas en abanico. */
+@Composable
+private fun PersonalRadioCard(weekly: Boolean, tracks: List<TrackItem>, onPlay: () -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(150.dp)
+            .pressScale()
+            .clip(shape)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    if (weekly) listOf(MareaAccentDeep, MareaAccent, MareaCyan)
+                    else listOf(com.marea.music.ui.theme.MareaViolet, MareaAccentDeep, MareaAccent)
+                ),
+                shape
+            )
+            .border(1.dp, Glass.border, shape)
+            .clickable(onClick = onPlay)
+    ) {
+        // Portadas en abanico a la derecha.
+        tracks.take(3).forEachIndexed { i, t ->
+            CoverArt(
+                url = t.bestCoverUrl,
+                shape = RoundedCornerShape(16.dp),
+                requestSize = 240,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = (18 + i * 30).dp)
+                    .size(92.dp)
+                    .graphicsLayer {
+                        rotationZ = (i - 1) * -8f
+                        alpha = 1f - i * 0.18f
+                    }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 20.dp, end = 170.dp)
+        ) {
+            Text(
+                if (weekly) "RADIO SEMANAL" else "RADIO MENSUAL",
+                color = MareaOnAccent.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (weekly) "Tu semana en Marea" else "Tu mes en Marea",
+                color = MareaOnAccent,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 2
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MareaOnAccent)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MareaAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Escuchar", color = MareaText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** "Radio de X": portada del artista con un aro de luz y el nombre. */
+@Composable
+private fun ArtistRadioCard(artist: TopArtist, onPlay: () -> Unit, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = Modifier
+            .width(150.dp)
+            .pressScale()
+            .glass(shape)
+            .clickable(onClick = onPlay)
+            .padding(8.dp)
+    ) {
+        Box {
+            CoverArt(
+                url = artist.coverUrl,
+                shape = RoundedCornerShape(16.dp),
+                requestSize = 300,
+                modifier = Modifier.size(134.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(androidx.compose.ui.graphics.Color.Transparent, MareaAccentDeep.copy(alpha = 0.75f))
+                        )
+                    )
+            )
+            Text(
+                "RADIO",
+                color = MareaOnAccent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.6.sp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MareaCyan)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Glass.accent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Escuchar radio", tint = MareaOnAccent)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            artist.name,
+            color = MareaText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable(onClick = onOpen)
+        )
+        Text(
+            "Y artistas parecidos",
+            color = MareaTextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1
+        )
     }
 }
