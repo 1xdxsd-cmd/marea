@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -263,7 +264,9 @@ internal fun PlayerMoreSheet(
     onEqualizer: () -> Unit,
     onArtist: () -> Unit,
     onArtistRadio: () -> Unit,
-    onEffects: () -> Unit = {}
+    onEffects: () -> Unit = {},
+    asciiOn: Boolean = false,
+    onToggleAscii: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -315,7 +318,8 @@ internal fun PlayerMoreSheet(
                 Triple(Icons.Rounded.AutoAwesome, "Efectos de sonido", onEffects),
                 Triple(Icons.AutoMirrored.Rounded.VolumeUp, "Subir volumen", onVolume),
                 Triple(Icons.Rounded.Bedtime, "Temporizador para dormir", onSleepTimer),
-                Triple(Icons.Rounded.GraphicEq, "Ecualizador", onEqualizer)
+                Triple(Icons.Rounded.GraphicEq, "Ecualizador", onEqualizer),
+                Triple(Icons.Rounded.Terminal, if (asciiOn) "Portada normal" else "Portada en ASCII", onToggleAscii)
             )
             val shape = RoundedCornerShape(20.dp)
             Column(modifier = Modifier.glass(shape)) {

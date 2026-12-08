@@ -150,24 +150,34 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(contentType = "greeting") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Box {
+            // Gradient mesh: luces de color que se mezclan detrás del saludo.
+            com.marea.music.ui.components.MeshGradientBackground(
+                accent = MareaAccent,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(bottom = 0.dp)
+            )
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 NeonTag("Marea")
                 Spacer(Modifier.height(10.dp))
-                Text(
+                // Kinetic type: el saludo aparece letra por letra.
+                com.marea.music.ui.components.KineticText(
                     text = greeting(userName),
                     style = TextStyle(
-                        brush = Brush.linearGradient(listOf(MareaText, MareaCyan, MareaAccent)),
-                        fontSize = 30.sp,
-                        lineHeight = 34.sp,
+                        fontSize = 32.sp,
+                        lineHeight = 36.sp,
                         fontFamily = BricolageGrotesque,
                         fontWeight = FontWeight.ExtraBold
-                    )
+                    ),
+                    color = MareaText
                 )
                 Text(
                     text = "¿Qué quieres escuchar hoy?",
                     color = MareaTextSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
+            }
             }
         }
 

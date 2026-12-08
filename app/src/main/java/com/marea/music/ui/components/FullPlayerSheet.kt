@@ -121,6 +121,7 @@ fun FullPlayerSheet(
     var linesToShare by remember { mutableStateOf<List<String>?>(null) }
     var showVolumeBoost by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var asciiCover by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // 0 = portada, 1 = letra (ocupa el lugar de la portada, como en Square y Apple Music).
     var mode by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     val effects by AudioEffectsManager.state.collectAsState()
@@ -162,6 +163,8 @@ fun FullPlayerSheet(
                         )
                     )
             )
+            // Partículas: polvo de luz del color de la canción que sube, más vivo al sonar.
+            ParticleField(playing = playbackState.isPlaying, tint = coverTint, modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                 // ---- Área principal: portada a sangre o letra ----
                 Box(
@@ -220,12 +223,23 @@ fun FullPlayerSheet(
                                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                                         }
                                 ) {
-                                    CoverArt(
-                                        url = track.bestCoverUrl,
-                                        modifier = Modifier.fillMaxSize(),
-                                        shape = androidx.compose.ui.graphics.RectangleShape,
-                                        requestSize = 1000
-                                    )
+                                    if (asciiCover) {
+                                        // ASCII art: la portada dibujada con caracteres.
+                                        Box(Modifier.fillMaxSize().background(Color(0xFF02070B))) {
+                                            AsciiCover(
+                                                url = track.bestCoverUrl,
+                                                tint = coverTint,
+                                                modifier = Modifier.fillMaxSize().padding(top = 70.dp, start = 8.dp, end = 8.dp)
+                                            )
+                                        }
+                                    } else {
+                                        CoverArt(
+                                            url = track.bestCoverUrl,
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = androidx.compose.ui.graphics.RectangleShape,
+                                            requestSize = 1000
+                                        )
+                                    }
                                     // Arriba se oscurece para leer la barra; abajo se funde con el fondo.
                                     Box(
                                         modifier = Modifier
@@ -351,7 +365,9 @@ fun FullPlayerSheet(
             onEqualizer = onOpenEqualizer,
             onArtist = { onArtistClick(track.artist) },
             onArtistRadio = { onPlayArtistRadio(track.artist) },
-            onEffects = onOpenEffects
+            onEffects = onOpenEffects,
+            asciiOn = asciiCover,
+            onToggleAscii = { asciiCover = !asciiCover }
         )
     }
     if (showVolumeBoost) {
@@ -457,14 +473,16 @@ private fun PlayerControls(
             targetValue = if (playbackState.isPlaying) 0.55f else 0.3f,
             label = "playGlow"
         )
+        val playShape = rememberMorphShape(playbackState.isPlaying)
         Box(
             modifier = Modifier
                 .size(82.dp)
                 .pressScale(0.9f)
                 .glow(MareaAccent, spread = 22.dp, alpha = pulse)
-                .clip(CircleShape)
-                .background(Glass.accent, CircleShape)
-                .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                // Liquid morph: círculo en pausa, "squircle" que fluye al sonar.
+                .clip(playShape)
+                .background(Glass.accent, playShape)
+                .border(1.5.dp, Color.White.copy(alpha = 0.35f), playShape)
                 .clickable(onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center
         ) {

@@ -296,6 +296,20 @@ fun LibraryScreen(
             )
         }
 
+        // Isometric: tus playlists (o descargas) apiladas en perspectiva, flotando.
+        val stackCovers = (playlists.mapNotNull { p ->
+            p.coverUrl.ifBlank { p.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty() }
+                .takeIf { it.isNotBlank() }
+        } + downloadedTracks.map { it.bestCoverUrl }.filter { it.isNotBlank() }).distinct().take(4)
+        if (stackCovers.size >= 2) {
+            com.marea.music.ui.components.IsometricStack(
+                covers = stackCovers,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+            )
+        }
+
         val tabs = listOf(
             "Descargas (${downloadedTracks.size})",
             "Playlists (${playlists.size})",

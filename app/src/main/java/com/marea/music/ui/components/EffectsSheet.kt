@@ -73,6 +73,8 @@ fun EffectsSheet(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Blueprint: cuadrícula de plano técnico, como una consola de sonido.
+                .blueprintGrid()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)

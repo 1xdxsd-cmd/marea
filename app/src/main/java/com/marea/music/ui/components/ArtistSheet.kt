@@ -125,20 +125,20 @@ fun ArtistSheet(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        text = state.artistName.uppercase(),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontFamily = com.marea.music.ui.theme.BricolageGrotesque,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 44.sp,
-                            lineHeight = 46.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        ),
-                        color = MareaText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // Kinetic type: el nombre gigante entra letra por letra.
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        KineticText(
+                            text = state.artistName.uppercase(),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = com.marea.music.ui.theme.BricolageGrotesque,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 44.sp,
+                                lineHeight = 46.sp
+                            ),
+                            color = MareaText,
+                            stepMs = 35L
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
