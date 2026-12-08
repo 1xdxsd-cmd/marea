@@ -60,5 +60,13 @@ data class EnrichedMetadata(
 
 data class LyricsResult(
     val plainLyrics: String?,
-    val syncedLyrics: String?
-)
+    val syncedLyrics: String?,
+    /** Líneas ya leídas con tiempos por palabra (TTML), cuando la fuente los tiene. */
+    val timedLines: List<com.marea.music.data.metadata.LyricLine>? = null,
+    /** De dónde salió la letra, para el crédito bajo el panel. */
+    val source: String? = null
+) {
+    /** Las líneas sincronizadas, de la mejor fuente disponible. */
+    val lines: List<com.marea.music.data.metadata.LyricLine>
+        get() = timedLines ?: com.marea.music.data.metadata.LrcParser.parse(syncedLyrics)
+}

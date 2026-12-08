@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Archivos que Marea puede compartir con otras apps (imágenes de letras). -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

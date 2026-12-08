@@ -27,4 +27,22 @@ class LrcParserTest {
         assertEquals(1, LrcParser.activeIndex(lines, 9_999L))
         assertEquals(3, LrcParser.activeIndex(lines, 60_000L))
     }
+
+    @Test
+    fun parsesWordTimingsFromEnhancedLrc() {
+        val lines = LrcParser.parse("[00:12.00] <00:12.00>Hola <00:12.50>mundo <00:13.00>")
+        assertEquals(1, lines.size)
+        assertEquals("Hola mundo", lines[0].text)
+        assertEquals(listOf("Hola", "mundo"), lines[0].words.map { it.text })
+        assertEquals(listOf(12_000L, 12_500L), lines[0].words.map { it.startMs })
+    }
+
+    @Test
+    fun progressGrowsAcrossTheLine() {
+        val lines = LrcParser.parse(lrc)
+        val start = LrcParser.lineProgress(lines, 0, 1_500L)
+        val middle = LrcParser.lineProgress(lines, 0, 3_000L)
+        assertEquals(0f, start, 0.001f)
+        assert(middle > 0f && middle < 1f)
+    }
 }

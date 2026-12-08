@@ -72,6 +72,7 @@ import com.marea.music.ui.components.ArtistSheet
 import com.marea.music.ui.components.CreatePlaylistDialog
 import com.marea.music.ui.components.EqualizerSheet
 import com.marea.music.ui.components.FullPlayerSheet
+import com.marea.music.ui.components.LyricsControls
 import com.marea.music.ui.components.MiniPlayer
 import com.marea.music.ui.components.SleepTimerSheet
 import com.marea.music.ui.screens.AccessGate
@@ -135,6 +136,10 @@ class MainActivity : ComponentActivity() {
                     val artistState by viewModel.artistState.collectAsState()
                     val lyrics by viewModel.lyricsState.collectAsState()
                     val isLoadingLyrics by viewModel.isLoadingLyrics.collectAsState()
+                    val lyricsTranslation by viewModel.lyricsTranslation.collectAsState()
+                    val showTranslation by viewModel.showTranslation.collectAsState()
+                    val isTranslating by viewModel.isTranslating.collectAsState()
+                    val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
                     val uiMessage by viewModel.uiMessage.collectAsState()
                     val accessState by container.accessRepository.state.collectAsState()
                     val topTracks by viewModel.topTracks.collectAsState()
@@ -296,7 +301,16 @@ class MainActivity : ComponentActivity() {
                             onOpenEqualizer = { showEqualizer = true },
                             onOpenSleepTimer = { showSleepTimer = true },
                             onSwipeNext = viewModel::playNext,
-                            onSwipePrevious = viewModel::swipeToPrevious
+                            onSwipePrevious = viewModel::swipeToPrevious,
+                            lyricsControls = LyricsControls(
+                                offsetMs = lyricsOffsetMs,
+                                translation = lyricsTranslation,
+                                showTranslation = showTranslation,
+                                isTranslating = isTranslating,
+                                onAdjustOffset = viewModel::adjustLyricsOffset,
+                                onResetOffset = viewModel::resetLyricsOffset,
+                                onToggleTranslation = viewModel::toggleLyricsTranslation
+                            )
                         )
                     }
 

@@ -106,7 +106,7 @@ fun rememberCoverTint(url: String): Color {
 }
 
 /** Busca el tono con más presencia (y color) en la imagen; las portadas grises caen en el azul. */
-private fun dominantColor(bitmap: Bitmap): Color? {
+internal fun dominantColor(bitmap: Bitmap): Color? {
     val w = bitmap.width
     val h = bitmap.height
     if (w == 0 || h == 0) return null

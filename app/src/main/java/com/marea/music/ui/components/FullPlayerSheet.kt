@@ -27,9 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -54,8 +50,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,11 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.marea.music.data.metadata.LrcParser
 import com.marea.music.domain.model.LyricsResult
 import com.marea.music.domain.model.TrackItem
 import com.marea.music.player.PlaybackUiState
@@ -99,12 +94,14 @@ fun FullPlayerSheet(
     onOpenEqualizer: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {},
     onSwipeNext: () -> Boolean = { false },
-    onSwipePrevious: () -> Boolean = { false }
+    onSwipePrevious: () -> Boolean = { false },
+    lyricsControls: LyricsControls = LyricsControls()
 ) {
     val track = syncedTrack ?: playbackState.currentTrack ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coverTint = rememberCoverTint(if (playbackState.isAd) "" else track.bestCoverUrl)
     val (previousTrack, nextTrack) = playbackState.neighbors()
+    var linesToShare by remember { mutableStateOf<List<String>?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -278,6 +275,8 @@ fun FullPlayerSheet(
                         lyrics = lyrics,
                         isLoading = isLoadingLyrics,
                         positionMs = playbackState.positionMs,
+                        isPlaying = playbackState.isPlaying,
+                        controls = lyricsControls.copy(onShareLines = { linesToShare = it }),
                         onSeekTo = onSeekTo
                     )
                 } else {
@@ -298,6 +297,14 @@ fun FullPlayerSheet(
                 Spacer(Modifier.height(28.dp))
             }
         }
+    }
+
+    linesToShare?.let { lines ->
+        ShareLyricsSheet(
+            track = track,
+            lines = lines,
+            onDismiss = { linesToShare = null }
+        )
     }
 }
 
@@ -461,99 +468,5 @@ private fun ToggleControl(
                 .clip(CircleShape)
                 .background(if (active) MareaCyan else Color.Transparent)
         )
-    }
-}
-
-/**
- * Letra debajo del reproductor. Con letra sincronizada resalta la línea que suena y se desplaza
- * sola; tocar una línea salta a ese momento de la canción.
- */
-@Composable
-private fun LyricsPanel(
-    lyrics: LyricsResult?,
-    isLoading: Boolean,
-    positionMs: Long,
-    onSeekTo: (Long) -> Unit
-) {
-    val synced = remember(lyrics) { LrcParser.parse(lyrics?.syncedLyrics) }
-    val active = LrcParser.activeIndex(synced, positionMs + 250L)
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(active, synced) {
-        if (synced.isNotEmpty()) listState.animateScrollToItem((active - 1).coerceAtLeast(0))
-    }
-
-    GlassCard(shape = RoundedCornerShape(28.dp), contentPadding = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MareaCyan, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Letra",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = MareaText,
-                modifier = Modifier.weight(1f)
-            )
-            if (synced.isNotEmpty()) NeonTag("En vivo")
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        when {
-            isLoading -> Box(
-                modifier = Modifier.fillMaxWidth().height(90.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MareaCyan, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-            }
-
-            synced.isNotEmpty() -> LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(280.dp)
-                    .fadingEdges(top = 0.08f, bottom = 0.22f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                itemsIndexed(synced) { index, line ->
-                    val isActive = index == active
-                    val scale by animateFloatAsState(if (isActive) 1f else 0.94f, label = "lyricScale")
-                    Text(
-                        text = line.text.ifBlank { "♪" },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
-                            fontSize = 22.sp,
-                            lineHeight = 28.sp
-                        ),
-                        color = when {
-                            isActive -> MareaText
-                            index < active -> MareaTextSecondary.copy(alpha = 0.35f)
-                            else -> MareaTextSecondary.copy(alpha = 0.7f)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                            }
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSeekTo(line.timeMs) }
-                            .padding(vertical = 2.dp)
-                    )
-                }
-                item { Spacer(Modifier.height(120.dp)) }
-            }
-
-            !lyrics?.plainLyrics.isNullOrBlank() -> Text(
-                text = lyrics?.plainLyrics.orEmpty(),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
-                color = MareaText
-            )
-
-            else -> Text(
-                text = "No encontramos la letra de esta canción",
-                color = MareaTextSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Start
-            )
-        }
     }
 }

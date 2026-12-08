@@ -23,6 +23,7 @@ class AppContainer(context: Context) {
     val extractorRepo = YouTubeExtractorRepository()
     val metadataEnricher = MetadataEnricher(httpClient)
     val lyricsRepository = LyricsRepository(httpClient)
+    val lyricsTranslator = com.marea.music.data.metadata.LyricsTranslator(httpClient)
     val recommendationEngine = RecommendationEngine(httpClient, extractorRepo)
     val audioTagger = AudioTagger(appContext)
     val downloadOrchestrator = DownloadOrchestrator(appContext, database.mareaDao())

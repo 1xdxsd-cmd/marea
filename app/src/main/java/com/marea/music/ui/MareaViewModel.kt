@@ -66,6 +66,24 @@ class MareaViewModel(
     private val _isLoadingLyrics = MutableStateFlow(false)
     val isLoadingLyrics: StateFlow<Boolean> = _isLoadingLyrics.asStateFlow()
 
+    /** Traducción de la letra (una por línea sincronizada, o por línea de texto si no hay tiempos). */
+    private val _lyricsTranslation = MutableStateFlow<List<String>?>(null)
+    val lyricsTranslation: StateFlow<List<String>?> = _lyricsTranslation.asStateFlow()
+
+    private val _showTranslation = MutableStateFlow(false)
+    val showTranslation: StateFlow<Boolean> = _showTranslation.asStateFlow()
+
+    private val _isTranslating = MutableStateFlow(false)
+    val isTranslating: StateFlow<Boolean> = _isTranslating.asStateFlow()
+
+    /** Ajuste de sincronía de la letra para la canción actual (positivo = la letra va antes). */
+    private val _lyricsOffsetMs = MutableStateFlow(0L)
+    val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs.asStateFlow()
+
+    private val lyricsPrefs = container.appContext.getSharedPreferences("marea_lyrics", android.content.Context.MODE_PRIVATE)
+    private var lyricsTrackId: String? = null
+    private var translateJob: Job? = null
+
     private val _rawRecommendations = MutableStateFlow<List<TrackItem>>(emptyList())
     private val _isLoadingRecommendations = MutableStateFlow(false)
     val isLoadingRecommendations: StateFlow<Boolean> = _isLoadingRecommendations.asStateFlow()
@@ -742,7 +760,12 @@ class MareaViewModel(
     /** Carga la letra de [track]; la de la canción anterior se borra al instante. */
     fun loadLyricsFor(track: TrackItem?) {
         lyricsJob?.cancel()
+        translateJob?.cancel()
         _lyricsState.value = null
+        _lyricsTranslation.value = null
+        _isTranslating.value = false
+        lyricsTrackId = track?.id
+        _lyricsOffsetMs.value = track?.let { lyricsPrefs.getLong("offset_${it.id}", 0L) } ?: 0L
         if (track == null) {
             _isLoadingLyrics.value = false
             return
@@ -756,6 +779,42 @@ class MareaViewModel(
             )
             _lyricsState.value = result
             _isLoadingLyrics.value = false
+            if (_showTranslation.value) translateLyrics()
+        }
+    }
+
+    /** Mueve la letra [deltaMs] (±100 ms por toque); se recuerda para esta canción. */
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val id = lyricsTrackId ?: return
+        val value = (_lyricsOffsetMs.value + deltaMs).coerceIn(-10_000L, 10_000L)
+        _lyricsOffsetMs.value = value
+        lyricsPrefs.edit().apply {
+            if (value == 0L) remove("offset_$id") else putLong("offset_$id", value)
+        }.apply()
+    }
+
+    fun resetLyricsOffset() = adjustLyricsOffset(-_lyricsOffsetMs.value)
+
+    fun toggleLyricsTranslation() {
+        val show = !_showTranslation.value
+        _showTranslation.value = show
+        if (show && _lyricsTranslation.value == null) translateLyrics()
+    }
+
+    private fun translateLyrics() {
+        val lyrics = _lyricsState.value ?: return
+        val synced = lyrics.lines
+        val texts = if (synced.isNotEmpty()) synced.map { it.text } else lyrics.plainLyrics.orEmpty().lines()
+        if (texts.all { it.isBlank() }) return
+        translateJob?.cancel()
+        translateJob = viewModelScope.launch {
+            _isTranslating.value = true
+            val target = java.util.Locale.getDefault().language.ifBlank { "es" }
+            val result = container.lyricsTranslator.translate(texts, target)
+            _lyricsTranslation.value = result ?: emptyList()
+            _isTranslating.value = false
+            if (result == null) _uiMessage.value = "No se pudo traducir la letra. Revisa tu conexión."
+            else if (result.all { it.isBlank() }) _uiMessage.value = "La letra ya está en tu idioma."
         }
     }
 
