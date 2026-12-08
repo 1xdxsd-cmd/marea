@@ -12,6 +12,7 @@ import androidx.media3.session.SessionToken
 import com.marea.music.R
 import com.marea.music.data.extractor.YouTubeExtractorRepository
 import com.marea.music.data.history.ListeningHistory
+import com.marea.music.data.podcast.PodcastProgressStore
 import com.marea.music.domain.model.TrackItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RepeatMode {
     OFF,
@@ -61,12 +63,18 @@ data class PlaybackUiState(
 class PlayerController(
     private val context: Context,
     private val extractorRepo: YouTubeExtractorRepository,
-    private val history: ListeningHistory? = null
+    private val history: ListeningHistory? = null,
+    private val radioQueue: RadioQueue? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
+
+    // La posición cambia 4 veces por segundo: va en su propio flujo para que solo la barra
+    // de progreso y la letra se redibujen, no toda la app.
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position.asStateFlow()
 
     private var mediaController: MediaController? = null
     private var originalQueue: List<TrackItem> = emptyList()
@@ -74,6 +82,9 @@ class PlayerController(
     private var currentIndex: Int = -1
     private var playJob: Job? = null
     private var prefetchJob: Job? = null
+    private var radioJob: Job? = null
+    private var podcastTicks = 0
+    private val resolvedSources = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // ---- Plan gratis: anuncios y límite de saltos ----
     private val freePrefs = context.getSharedPreferences(FREE_PREFS, Context.MODE_PRIVATE)
@@ -98,12 +109,13 @@ class PlayerController(
 
     // ---- Radio infinita ----
     private val playerPrefs = context.getSharedPreferences("marea_player", Context.MODE_PRIVATE)
-    private var radioJob: Job? = null
 
     init {
         _uiState.update { it.copy(autoRadio = playerPrefs.getBoolean("auto_radio", true)) }
         EqualizerManager.init(context)
         AudioEffectsManager.init(context)
+        VolumeBoostManager.init(context)
+        PodcastProgressStore.init(context)
         connectController()
         startProgressTicker()
     }
@@ -120,6 +132,7 @@ class PlayerController(
                 controller.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _uiState.update { it.copy(isPlaying = isPlaying) }
+                        if (!isPlaying) savePodcastProgress()
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -159,9 +172,10 @@ class PlayerController(
                 if (controller != null && controller.isPlaying) {
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.coerceAtLeast(_uiState.value.durationMs)
-                    _uiState.update {
-                        if (it.positionMs == pos && it.durationMs == dur) it
-                        else it.copy(positionMs = pos, durationMs = dur)
+                    _position.value = pos
+                    if (++podcastTicks % 20 == 0) savePodcastProgress()
+                    if (_uiState.value.durationMs != dur) {
+                        _uiState.update { it.copy(durationMs = dur) }
                     }
                     maybeStartEndFade(pos, controller.duration)
                 }
@@ -229,6 +243,7 @@ class PlayerController(
     }
 
     private fun handleTrackEnded() {
+        _uiState.value.currentTrack?.takeIf { it.isPodcast }?.let { PodcastProgressStore.markFinished(it.id) }
         if (activeQueue.isEmpty()) return
         if (_uiState.value.sleepAtTrackEnd) {
             mediaController?.seekTo(0L)
@@ -254,6 +269,7 @@ class PlayerController(
                     // Se acabó la cola: sigue con música parecida.
                     extendWithRadio(playWhenReady = true)
                 } else {
+                    _position.value = 0L
                     _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }
                 }
             }
@@ -264,7 +280,13 @@ class PlayerController(
     fun playNext(): Boolean {
         if (activeQueue.isEmpty()) return false
         if (blockedByAd()) return false
-        if (!hasNextTrack()) return false
+        if (!hasNextTrack()) {
+            // Al final de la cola, "siguiente" arranca la radio infinita.
+            val canRadio = _uiState.value.autoRadio && activeQueue.getOrNull(currentIndex)?.isPodcast != true
+            if (!canRadio || !consumeFreeSkip()) return false
+            extendWithRadio(playWhenReady = true)
+            return true
+        }
         if (!consumeFreeSkip()) return false
         currentIndex = if (currentIndex + 1 < activeQueue.size) currentIndex + 1 else 0
         playAtIndex(currentIndex)
@@ -330,16 +352,38 @@ class PlayerController(
      * Idea tomada de Sonora y AURA Music.
      */
     private fun extendWithRadio(playWhenReady: Boolean) {
-        if (radioJob?.isActive == true) return
+        val running = radioJob
+        if (running?.isActive == true) {
+            // Ya se estaban buscando (desde la última canción): al terminar, pasa a la siguiente.
+            if (playWhenReady) {
+                val from = currentIndex
+                scope.launch {
+                    running.join()
+                    if (currentIndex == from && from + 1 < activeQueue.size) {
+                        currentIndex = from + 1
+                        playAtIndex(currentIndex)
+                    }
+                }
+            }
+            return
+        }
         val seed = activeQueue.getOrNull(currentIndex) ?: return
+        // Los podcasts no siguen con canciones parecidas.
+        if (seed.isPodcast) {
+            if (playWhenReady) _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }
+            return
+        }
         radioJob = scope.launch {
             _uiState.update { it.copy(isExtendingRadio = true) }
             val related = runCatching {
-                val url = seed.sourceUrl.ifBlank {
-                    extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
-                        .firstOrNull()?.sourceUrl.orEmpty()
+                // RadioQueue quita versiones repetidas y, sin internet, sigue con tus descargas.
+                radioQueue?.similarTo(seed, activeQueue, RADIO_BATCH) ?: run {
+                    val url = seed.sourceUrl.ifBlank {
+                        extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
+                            .firstOrNull()?.sourceUrl.orEmpty()
+                    }
+                    if (url.isBlank()) emptyList() else extractorRepo.getRelatedTracks(url)
                 }
-                if (url.isBlank()) emptyList() else extractorRepo.getRelatedTracks(url)
             }.getOrDefault(emptyList())
             val known = activeQueue.map { it.id }.toSet()
             val fresh = related.filter { it.id !in known && (it.durationSeconds == 0L || it.durationSeconds in 60L..900L) }.take(RADIO_BATCH)
@@ -389,6 +433,7 @@ class PlayerController(
         if (_uiState.value.isAd) return
         mediaController?.seekTo(positionMs)
         _uiState.update { it.copy(positionMs = positionMs) }
+        _position.value = positionMs
         // Si ya se estaba apagando el final de la canción y el usuario regresa, vuelve el volumen.
         if (endFadeStarted || trackFade < 1f) {
             endFadeStarted = false
@@ -466,6 +511,7 @@ class PlayerController(
         val resId = AD_RESOURCES[nextAd]
         nextAd = (nextAd + 1) % AD_RESOURCES.size
 
+        _position.value = 0L
         _uiState.update {
             it.copy(
                 currentTrack = AD_TRACK,
@@ -513,6 +559,7 @@ class PlayerController(
         startAtMs: Long = 0L
     ) {
         val track = activeQueue.getOrNull(index) ?: return
+        savePodcastProgress()
         if (countForAds && !premium) {
             if (songsSinceAd >= SONGS_BETWEEN_ADS && mediaController != null) {
                 playAd(index)
@@ -529,6 +576,8 @@ class PlayerController(
         if (wasPlaying) fadeTrackTo(0f, FADE_OUT_MS)
 
         playJob = scope.launch {
+            // La barra vuelve a 0 al instante; la canción anterior se apaga con el fundido.
+            _position.value = 0L
             _uiState.update {
                 it.copy(
                     currentTrack = track,
@@ -543,20 +592,23 @@ class PlayerController(
             try {
                 // En el reintento se pide audio en línea con un enlace nuevo: si falló el archivo
                 // descargado, probablemente está dañado.
-                val playableUri = resolvePlayableUri(track, preferStream = isRetry)
+                val playableUri = withContext(Dispatchers.IO) { resolvePlayableUri(track, preferStream = isRetry) }
                 val mediaItem = mediaItemFor(track, playableUri)
 
                 val controller = mediaController ?: return@launch
+                // Los episodios de podcast siguen desde donde te quedaste.
+                val startMs = if (startAtMs == 0L && track.isPodcast) PodcastProgressStore.resumePositionMs(track.id) else startAtMs
+                if (startMs > 0L) _position.value = startMs
                 if (wasPlaying) fadeJob?.join()
                 fadeJob?.cancel()
                 trackFade = 0f
                 endFadeStarted = false
                 applyVolume()
-                controller.setMediaItem(mediaItem, startAtMs)
+                controller.setMediaItem(mediaItem, startMs)
                 controller.prepare()
                 controller.play()
                 fadeTrackTo(1f, FADE_IN_MS)
-                if (!isRetry) history?.record(track)
+                if (!isRetry && !track.isPodcast) history?.record(track)
 
                 // Última de la cola: se buscan parecidas con tiempo para que "siguiente" ya funcione.
                 if (currentIndex == activeQueue.lastIndex && _uiState.value.autoRadio &&
@@ -772,32 +824,52 @@ class PlayerController(
         }
     }
 
+    private fun savePodcastProgress() {
+        val track = _uiState.value.currentTrack?.takeIf { it.isPodcast } ?: return
+        val controller = mediaController ?: return
+        if (controller.currentMediaItem?.mediaId != track.id) return
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        if (pos < 5_000L) return
+        PodcastProgressStore.save(track.id, pos, controller.duration.coerceAtLeast(_uiState.value.durationMs))
+    }
+
+    /**
+     * Prepara las 2 siguientes canciones: busca su audio y baja el inicio a la caché,
+     * así "siguiente" (en la app o en los audífonos) arranca casi al instante.
+     */
     private fun prefetchNextTrack() {
-        val nextIndex = when {
-            activeQueue.isEmpty() -> return
-            currentIndex + 1 < activeQueue.size -> currentIndex + 1
-            _uiState.value.repeatMode == RepeatMode.ALL -> 0
-            else -> return
-        }
-        val nextTrack = activeQueue.getOrNull(nextIndex) ?: return
-        if (!nextTrack.localUri.isNullOrBlank() || !nextTrack.localFilePath.isNullOrBlank()) return
+        if (activeQueue.isEmpty()) return
+        val upcoming = (1..PREFETCH_AHEAD).mapNotNull { step ->
+            val i = currentIndex + step
+            when {
+                i < activeQueue.size -> activeQueue[i]
+                _uiState.value.repeatMode == RepeatMode.ALL && activeQueue.isNotEmpty() -> activeQueue[i % activeQueue.size]
+                else -> null
+            }
+        }.filter { !it.isPodcast && it.localUri.isNullOrBlank() && it.localFilePath.isNullOrBlank() }
+            .distinctBy { it.id }
+        if (upcoming.isEmpty()) return
 
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
-            if (nextTrack.sourceUrl.isNotBlank()) {
-                extractorRepo.prefetchStreamUrl(nextTrack.sourceUrl)
-            } else {
+            for (next in upcoming) {
                 runCatching {
-                    val found = extractorRepo.searchMusic(
-                        "${nextTrack.artist} ${nextTrack.cleanTitle}",
-                        originalsOnly = true
-                    ).firstOrNull()
-                    if (found != null) {
-                        extractorRepo.prefetchStreamUrl(found.sourceUrl)
-                    }
+                    val sourceUrl = sourceUrlFor(next) ?: return@runCatching
+                    val streamUrl = extractorRepo.resolveFastStreamingAudioUrl(sourceUrl)
+                    AudioPrecache.precache(context, streamUrl)
                 }
             }
         }
+    }
+
+    /** Fuente de YouTube de la canción; si no tiene, la busca una sola vez y la recuerda. */
+    private suspend fun sourceUrlFor(track: TrackItem, fresh: Boolean = false): String? {
+        if (track.sourceUrl.isNotBlank()) return track.sourceUrl
+        if (!fresh) resolvedSources[track.id]?.let { return it }
+        val found = extractorRepo.searchMusic("${track.artist} ${track.cleanTitle}", originalsOnly = true)
+            .firstOrNull()?.sourceUrl?.takeIf { it.isNotBlank() } ?: return null
+        resolvedSources[track.id] = found
+        return found
     }
 
     /**
@@ -805,6 +877,7 @@ class PlayerController(
      * salta el archivo (por ejemplo, porque está dañado) y pide un enlace nuevo.
      */
     private suspend fun resolvePlayableUri(track: TrackItem, preferStream: Boolean = false): Uri {
+        if (track.isPodcast) return Uri.parse(track.sourceUrl)
         if (!preferStream) {
             track.localUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
                 val parsed = Uri.parse(uriStr)
@@ -815,15 +888,10 @@ class PlayerController(
                 if (file.exists() && file.length() > 0L) return Uri.fromFile(file)
             }
         }
-        val streamUrl = if (track.sourceUrl.isNotBlank()) {
-            extractorRepo.resolveFastStreamingAudioUrl(track.sourceUrl)
-        } else {
-            val found = extractorRepo.searchMusic("${track.artist} ${track.cleanTitle}", originalsOnly = true)
-                .firstOrNull()
-                ?: throw IllegalStateException("No se encontró audio para ${track.cleanTitle}")
-            if (preferStream) extractorRepo.forgetStream(found.sourceUrl)
-            extractorRepo.resolveFastStreamingAudioUrl(found.sourceUrl)
-        }
+        val sourceUrl = sourceUrlFor(track, fresh = preferStream)
+            ?: throw IllegalStateException("No se encontró audio para ${track.cleanTitle}")
+        if (preferStream) extractorRepo.forgetStream(sourceUrl)
+        val streamUrl = extractorRepo.resolveFastStreamingAudioUrl(sourceUrl)
         return Uri.parse(streamUrl)
     }
 
@@ -862,6 +930,8 @@ class PlayerController(
 
         /** Canciones que agrega la radio infinita cada vez. */
         const val RADIO_BATCH = 15
+        /** Canciones que se preparan por adelantado. */
+        const val PREFETCH_AHEAD = 2
 
         val AD_RESOURCES = intArrayOf(
             R.raw.marea_ad_1,

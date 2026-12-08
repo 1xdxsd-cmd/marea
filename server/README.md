@@ -54,8 +54,8 @@ Los archivos están en `public/site/`.
   avisa que estará disponible pronto. Para actualizar, reemplaza el archivo con el mismo nombre.
 - **Cambiar enlace, versión o contacto:** edita `public/site/config.js` (`apkUrl`, `version`,
   `contactUrl` para el botón "Hablar con mi proveedor", `owner` para el pie).
-- **Aviso de actualización en la app:** al subir un `marea.apk` nuevo, sube también `versionCode`
-  (y `version`, `notes`) en `config.js`. La app consulta `/v1/app-version` y, si su versión es menor,
+- **Aviso de actualización en la app:** al subir un `marea.apk` nuevo (por ejemplo `marea-1.0.57.apk`),
+  pon `versionCode: 57` y `version: '1.0.57'` (y `notes` si quieres) en `config.js`. La app consulta `/v1/app-version` y, si su versión es menor,
   muestra el aviso con el botón para descargar.
 - Precios de los planes: en `public/site/index.html`, sección `id="planes"`.
 - Opcional: `MAREA_DOWNLOADS` cambia la carpeta de descargas.

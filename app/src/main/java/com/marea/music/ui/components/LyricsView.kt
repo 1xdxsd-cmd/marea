@@ -113,7 +113,6 @@ fun rememberSmoothPosition(positionMs: Long, isPlaying: Boolean, speed: Float = 
 fun LyricsPanel(
     lyrics: LyricsResult?,
     isLoading: Boolean,
-    positionMs: Long,
     isPlaying: Boolean,
     controls: LyricsControls,
     onSeekTo: (Long) -> Unit
@@ -123,6 +122,8 @@ fun LyricsPanel(
         lyrics?.plainLyrics.orEmpty().lines().map { it.trim() }
     }
     val effects by com.marea.music.player.AudioEffectsManager.state.collectAsState()
+    // La posición se lee aquí (no en todo el reproductor) para no recomponer la pantalla entera.
+    val positionMs by LocalPlaybackPosition.current.collectAsState()
     val smooth = rememberSmoothPosition(positionMs, isPlaying, if (effects.premium) effects.speed else 1f)
     val lyricPosition = remember(controls.offsetMs) {
         derivedStateOf { smooth.value + controls.offsetMs + 150L }

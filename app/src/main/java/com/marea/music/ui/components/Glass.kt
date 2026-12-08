@@ -162,16 +162,16 @@ fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier, tint: Color = Ma
     val context = LocalContext.current
     Box(modifier = modifier.fillMaxSize().background(MareaBg)) {
         // Al cambiar de canción la portada difuminada se funde con la nueva en vez de cortar.
+        // Una imagen diminuta ampliada ya se ve difuminada (sin blur en tiempo real, que trababa
+        // la animación al abrir y cerrar el reproductor).
         androidx.compose.animation.Crossfade(
             targetState = url,
             animationSpec = tween(durationMillis = 700),
             label = "backdropCover"
         ) { coverUrl ->
             if (coverUrl.isNotBlank()) {
-                // En Android 12+ se difumina de verdad; en versiones anteriores la imagen pequeña
-                // ampliada ya se ve suave.
                 val request = remember(coverUrl) {
-                    ImageRequest.Builder(context).data(coverUrl).size(if (Build.VERSION.SDK_INT >= 31) 200 else 24).build()
+                    ImageRequest.Builder(context).data(coverUrl).size(20).build()
                 }
                 AsyncImage(
                     model = request,
@@ -179,9 +179,7 @@ fun ArtworkBackdrop(url: String, modifier: Modifier = Modifier, tint: Color = Ma
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }
-                        .blur(70.dp)
-                        .alpha(0.75f)
+                        .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; alpha = 0.75f }
                 )
             } else {
                 Box(Modifier.fillMaxSize())

@@ -24,6 +24,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -88,7 +89,13 @@ class MareaPlaybackService : MediaLibraryService() {
         }
 
         val player = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    dataSourceFactory,
+                    // Permite adelantar/retroceder en MP3 de podcasts sin índice de búsqueda.
+                    DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                )
+            )
             .setLoadControl(loadControl)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
@@ -105,10 +112,12 @@ class MareaPlaybackService : MediaLibraryService() {
         EqualizerManager.attach(this, player.audioSessionId)
         AudioEffectsManager.bindPlayer(this, player)
         AudioEffectsManager.attachSession(player.audioSessionId)
+        VolumeBoostManager.attach(this, player.audioSessionId)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
                 EqualizerManager.attach(this@MareaPlaybackService, audioSessionId)
                 AudioEffectsManager.attachSession(audioSessionId)
+                VolumeBoostManager.attach(this@MareaPlaybackService, audioSessionId)
             }
         })
 
@@ -216,6 +225,7 @@ class MareaPlaybackService : MediaLibraryService() {
         serviceScope.cancel()
         EqualizerManager.release()
         AudioEffectsManager.release()
+        VolumeBoostManager.release()
         mediaSession?.run {
             player.release()
             release()

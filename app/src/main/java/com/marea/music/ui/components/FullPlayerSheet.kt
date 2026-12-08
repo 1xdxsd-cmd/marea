@@ -71,7 +71,11 @@ import androidx.compose.ui.unit.sp
 import com.marea.music.domain.model.LyricsResult
 import com.marea.music.domain.model.TrackItem
 import com.marea.music.player.AudioEffectsManager
+import com.marea.music.player.VolumeBoostManager
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material3.TextButton
 import com.marea.music.player.PlaybackUiState
+import androidx.compose.runtime.derivedStateOf
 import com.marea.music.player.RepeatMode
 import com.marea.music.ui.theme.MareaAccent
 import com.marea.music.ui.theme.MareaBg
@@ -112,6 +116,7 @@ fun FullPlayerSheet(
     val coverTint = rememberCoverTint(if (playbackState.isAd) "" else track.bestCoverUrl)
     val (previousTrack, nextTrack) = playbackState.neighbors()
     var linesToShare by remember { mutableStateOf<List<String>?>(null) }
+    var showVolumeBoost by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -136,6 +141,7 @@ fun FullPlayerSheet(
                 PlayerTopBar(
                     label = when {
                         playbackState.isAd -> "Anuncio"
+                        track.isPodcast -> "Podcast"
                         track.isDownloaded -> "Sin conexión"
                         else -> "En streaming"
                     },
@@ -226,14 +232,14 @@ fun FullPlayerSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = shownTrack.artist.isNotBlank() && !playbackState.isAd) {
+                                .clickable(enabled = shownTrack.artist.isNotBlank() && !playbackState.isAd && !shownTrack.isPodcast) {
                                     onArtistClick(shownTrack.artist)
                                 }
                                 .padding(vertical = 2.dp)
                         )
                     }
                     }
-                    if (!playbackState.isAd) {
+                    if (!playbackState.isAd && !track.isPodcast) {
                         Spacer(Modifier.width(8.dp))
                         // Me gusta: el corazón late al marcarlo.
                         val heartScale by animateFloatAsState(
@@ -269,8 +275,7 @@ fun FullPlayerSheet(
 
                 Spacer(Modifier.height(18.dp))
 
-                WaveSeekBar(
-                    positionMs = playbackState.positionMs,
+                PositionedSeekBar(
                     durationMs = playbackState.durationMs,
                     seed = track.id,
                     onSeek = onSeekTo,
@@ -317,16 +322,29 @@ fun FullPlayerSheet(
                             onClick = { onAddToPlaylist(track) },
                             modifier = Modifier.weight(1f)
                         )
+                        val boostDb by VolumeBoostManager.boostDb.collectAsState()
+                        PlayerPill(
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            label = if (boostDb > 0) "+$boostDb dB" else "Volumen",
+                            onClick = { showVolumeBoost = true },
+                            active = boostDb > 0,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (showVolumeBoost) {
+                        val boostNow by VolumeBoostManager.boostDb.collectAsState()
+                        VolumeBoostDialog(current = boostNow, onDismiss = { showVolumeBoost = false })
                     }
                 }
 
                 Spacer(Modifier.height(28.dp))
 
-                if (!playbackState.isAd) {
+                if (track.isPodcast) {
+                    // Los episodios no tienen letra.
+                } else if (!playbackState.isAd) {
                     LyricsPanel(
                         lyrics = lyrics,
                         isLoading = isLoadingLyrics,
-                        positionMs = playbackState.positionMs,
                         isPlaying = playbackState.isPlaying,
                         controls = lyricsControls.copy(onShareLines = { linesToShare = it }),
                         onSeekTo = onSeekTo
@@ -550,5 +568,63 @@ private fun PlayerPill(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1
         )
+    }
+}
+
+/** Barra de progreso que lee la posición por su cuenta (no recompone todo el reproductor). */
+@Composable
+private fun PositionedSeekBar(
+    durationMs: Long,
+    seed: String,
+    onSeek: (Long) -> Unit,
+    enabled: Boolean,
+    isPlaying: Boolean
+) {
+    val position by LocalPlaybackPosition.current.collectAsState()
+    WaveSeekBar(
+        positionMs = position,
+        durationMs = durationMs,
+        seed = seed,
+        onSeek = onSeek,
+        enabled = enabled,
+        isPlaying = isPlaying
+    )
+}
+
+/** Sube el volumen por encima del máximo del teléfono para canciones que suenan bajito. */
+@Composable
+private fun VolumeBoostDialog(current: Int, onDismiss: () -> Unit) {
+    GlassDialog(onDismiss = onDismiss) {
+        Text(
+            "Subir volumen",
+            color = MareaText,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Para canciones que se escuchan muy bajito. Se aplica a todas las canciones hasta que lo regreses a Normal.",
+            color = MareaTextSecondary,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VolumeBoostManager.LEVELS_DB.forEach { db ->
+                GlassChip(
+                    text = if (db == 0) "Normal" else "+$db dB",
+                    selected = current == db,
+                    onClick = { VolumeBoostManager.setBoost(db) }
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "En niveles altos algunas canciones pueden distorsionar.",
+            color = MareaTextSecondary,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Listo", color = MareaCyan, fontWeight = FontWeight.Bold) }
+        }
     }
 }
