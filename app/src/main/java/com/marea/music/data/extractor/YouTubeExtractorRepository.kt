@@ -67,7 +67,9 @@ class YouTubeExtractorRepository {
             mapped
         }
 
-        rankByQueryRelevance(query, filtered)
+        // Sin versiones repetidas ("La Machaca", "La Machaca (Video Oficial)"…).
+        val ranked = rankByQueryRelevance(query, filtered)
+        if (originalsOnly) com.marea.music.data.metadata.SongFilter.distinctSongs(ranked) else ranked
     }
 
     /** Playlists de YouTube Music que coinciden con la búsqueda (si no hay, playlists normales). */

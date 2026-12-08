@@ -229,7 +229,7 @@ class MareaViewModel(
     ) { entries, recs, savedMap ->
         val top = entries.sortedByDescending { it.plays }.take(12).map { it.track }
         val recent = entries.sortedByDescending { it.lastPlayed }.take(8).map { it.track }
-        val pool = (top + recent + recs.take(12)).distinctBy { it.id }
+        val pool = com.marea.music.data.metadata.SongFilter.distinctSongs((top + recent + recs.take(12)).distinctBy { it.id })
         if (pool.size < 4) return@combine emptyList()
         val c = java.util.Calendar.getInstance()
         val seed = c.get(java.util.Calendar.DAY_OF_YEAR) * 10 + dayPartIndex(c.get(java.util.Calendar.HOUR_OF_DAY))
@@ -385,10 +385,20 @@ class MareaViewModel(
         radioPrepJob?.cancel()
         radioPrepJob = viewModelScope.launch {
             _uiMessage.value = if (weekly) "Preparando tu radio semanal…" else "Preparando tu radio mensual…"
-            val similar = seeds.take(3).map { seed ->
-                async { runCatching { container.radioQueue.similarTo(seed, seeds, 6) }.getOrDefault(emptyList()) }
+            val seedArtists = seeds.map { TitleCleaner.extractPrimaryArtist(it.artist).ifBlank { it.artist } }
+                .distinctBy { TitleCleaner.normalizeForMatching(it) }
+                .take(3)
+            val similar = seedArtists.map { artist ->
+                async {
+                    runCatching { container.recommendationEngine.similarArtistsTracks(artist, artists = 4, perArtist = 2) }
+                        .getOrDefault(emptyList())
+                        .ifEmpty { runCatching { container.radioQueue.similarTo(seeds.first(), seeds, 6) }.getOrDefault(emptyList()) }
+                        .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
+                }
             }.awaitAll()
-            val queue = interleave(listOf(seeds.shuffled()) + similar).distinctBy { it.id }
+            val queue = com.marea.music.data.metadata.SongFilter.distinctSongs(
+                interleave(listOf(seeds.shuffled()) + similar).distinctBy { it.id }
+            )
             if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
             playTrack(queue.first(), queue)
         }
@@ -406,10 +416,15 @@ class MareaViewModel(
                 _uiMessage.value = "No encontramos canciones de $primary"
                 return@launch
             }
-            val similar = own.take(2).map { seed ->
+            // Artistas parecidos de verdad (Deezer); si no hay, las relacionadas de YouTube.
+            val fromDeezer = runCatching {
+                container.recommendationEngine.similarArtistsTracks(primary, artists = 8, perArtist = 2)
+            }.getOrDefault(emptyList())
+            val similar = (if (fromDeezer.size >= 6) fromDeezer else fromDeezer + own.take(2).map { seed ->
                 async { runCatching { container.radioQueue.similarTo(seed, own, 10) }.getOrDefault(emptyList()) }
-            }.awaitAll().flatten()
+            }.awaitAll().flatten())
                 .filter { !TitleCleaner.isExplicitArtistMatch(primary, it.artist, it.title) }
+                .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
             // Dos del artista por cada una parecida.
             val queue = mutableListOf<TrackItem>()
             var si = 0
@@ -419,7 +434,7 @@ class MareaViewModel(
             }
             queue += similar.drop(si)
             if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
-            val finalQueue = queue.distinctBy { it.id }
+            val finalQueue = com.marea.music.data.metadata.SongFilter.distinctSongs(queue.distinctBy { it.id })
             playTrack(finalQueue.first(), finalQueue)
         }
     }
@@ -447,6 +462,13 @@ class MareaViewModel(
     private suspend fun similarArtistsOf(artist: String, knownSongs: List<TrackItem>): List<TopArtist> {
         val key = TitleCleaner.normalizeForMatching(artist)
         similarCache[key]?.let { return it }
+        // Artistas relacionados de Deezer: parecidos de verdad, con su foto.
+        val deezer = runCatching { container.recommendationEngine.relatedArtists(artist, 12) }.getOrDefault(emptyList())
+        if (deezer.size >= 3) {
+            val result = deezer.map { TopArtist(name = it.name, coverUrl = it.picture, plays = 0) }
+            similarCache[key] = result
+            return result
+        }
         val seeds = knownSongs.take(2).ifEmpty {
             runCatching {
                 container.recommendationEngine.recommendStrictForArtist(
@@ -558,7 +580,9 @@ class MareaViewModel(
                 downloadedTracks = seeds,
                 limit = 16
             )
-            _rawRecommendations.value = com.marea.music.data.metadata.SongFilter.songsOnly(recs)
+            _rawRecommendations.value = com.marea.music.data.metadata.SongFilter.distinctSongs(
+                com.marea.music.data.metadata.SongFilter.songsOnly(recs)
+            )
             _isLoadingRecommendations.value = false
             prefetchRecommendationsAsync(recs.take(4))
         }
@@ -1172,7 +1196,8 @@ class MareaViewModel(
             // Con la duración real del audio se elige la letra de esa misma versión (si no, una
             // versión con intro o en vivo queda desfasada). Se espera un momento a que el
             // reproductor la conozca.
-            val realSeconds = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            val realSeconds = if (track.durationSeconds > 0) track.durationSeconds
+            else kotlinx.coroutines.withTimeoutOrNull(1_500L) {
                 container.playerController.uiState
                     .first { it.currentTrack?.id == track.id && !it.isBuffering && it.durationMs > 0 }
                     .durationMs / 1000L

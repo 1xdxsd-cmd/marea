@@ -83,6 +83,8 @@ class PlayerController(
     private var playJob: Job? = null
     private var prefetchJob: Job? = null
     private var radioJob: Job? = null
+    /** Vigila que una canción no se quede cargando sin fin. */
+    private var stallJob: Job? = null
     private var podcastTicks = 0
     private val resolvedSources = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -139,6 +141,7 @@ class PlayerController(
                         if (playbackState == Player.STATE_READY && !_uiState.value.isAd) {
                             consecutiveFailures = 0
                         }
+                        watchForStall(playbackState, controller)
                         _uiState.update {
                             it.copy(
                                 isBuffering = playbackState == Player.STATE_BUFFERING,
@@ -594,7 +597,9 @@ class PlayerController(
             try {
                 // En el reintento se pide audio en línea con un enlace nuevo: si falló el archivo
                 // descargado, probablemente está dañado.
-                val playableUri = withContext(Dispatchers.IO) { resolvePlayableUri(track, preferStream = isRetry) }
+                val playableUri = kotlinx.coroutines.withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) { resolvePlayableUri(track, preferStream = isRetry) }
+                } ?: throw IllegalStateException("No se pudo cargar \"${track.cleanTitle.ifBlank { track.title }}\" a tiempo")
                 val mediaItem = mediaItemFor(track, playableUri)
 
                 val controller = mediaController ?: return@launch
@@ -723,6 +728,28 @@ class PlayerController(
                 isPlaying = false,
                 errorMessage = reason?.takeIf { r -> r.isNotBlank() } ?: "No se pudo reproducir la canción"
             )
+        }
+    }
+
+    /**
+     * Si la canción lleva más de [STALL_MS] cargando (enlace lento o vencido), se pide un enlace
+     * nuevo una vez y sigue desde el mismo segundo.
+     */
+    private fun watchForStall(state: Int, controller: MediaController) {
+        stallJob?.cancel()
+        if (state != Player.STATE_BUFFERING || _uiState.value.isAd) return
+        val track = _uiState.value.currentTrack ?: return
+        if (track.isPodcast || retriedTrackId == track.id) return
+        stallJob = scope.launch {
+            delay(STALL_MS)
+            if (controller.playbackState == Player.STATE_BUFFERING && _uiState.value.currentTrack?.id == track.id &&
+                retriedTrackId != track.id
+            ) {
+                handlePlaybackFailure(
+                    reason = "La canción tardaba en cargar",
+                    resumeAtMs = controller.currentPosition.coerceAtLeast(0L)
+                )
+            }
         }
     }
 
@@ -929,6 +956,10 @@ class PlayerController(
 
         /** Canciones seguidas que pueden fallar antes de detenerse. */
         const val MAX_CONSECUTIVE_FAILURES = 4
+
+        /** Carga máxima antes de pedir un enlace nuevo, y tiempo máximo para encontrar el audio. */
+        const val STALL_MS = 8_000L
+        const val RESOLVE_TIMEOUT_MS = 20_000L
 
         /** Canciones que agrega la radio infinita cada vez. */
         const val RADIO_BATCH = 15

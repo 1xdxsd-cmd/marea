@@ -38,4 +38,34 @@ object SongFilter {
     }
 
     fun songsOnly(tracks: List<TrackItem>): List<TrackItem> = tracks.filter(::isSong)
+
+    // ---------- Repetidas ----------
+
+    private val brackets = Regex("""[\(\[\{][^\)\]\}]*[\)\]\}]""")
+    private val versionWords = Regex(
+        """\b(video oficial|official video|official music video|video musical|audio oficial|official audio|""" +
+            """lyric video|lyrics?|letra|con letra|album version|albun version|version album|versión álbum|""" +
+            """version original|versión original|original mix|radio edit|remaster(ed)?( \d{4})?|""" +
+            """hd|hq|4k|visualizer|visualiser|en vivo|live|explicit|clean|single version|""" +
+            """official|oficial|videoclip|clip oficial|estreno|audio)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Llave de "la misma canción": artista principal + título sin paréntesis ni "(Video Oficial)",
+     * "(Album Version)", "Letra", "En vivo"… Así "La Machaca", "La Machaca (Album Version)" y
+     * "La Machaca (Video Oficial)" cuentan como una sola.
+     */
+    fun baseKey(track: TrackItem): String {
+        val (artist, title) = TitleCleaner.extractArtistAndTrack(track.cleanTitle.ifBlank { track.title }, track.artist)
+        val base = title
+            .replace(brackets, " ")
+            .replace(versionWords, " ")
+            .replace(Regex("""\s+[-|/]\s*$"""), " ")
+        val primary = TitleCleaner.extractPrimaryArtist(artist.ifBlank { track.artist })
+        return TitleCleaner.normalizeForMatching(primary) + "|" + TitleCleaner.normalizeForMatching(base)
+    }
+
+    /** Quita versiones repetidas de la misma canción (se queda con la primera). */
+    fun distinctSongs(tracks: List<TrackItem>): List<TrackItem> = tracks.distinctBy(::baseKey)
 }

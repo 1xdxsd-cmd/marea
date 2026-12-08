@@ -183,16 +183,21 @@ fun SwipeableCover(
 
         val gesture = Modifier.pointerInput(enabled, shift) {
             if (!enabled) return@pointerInput
+            // Con impulso: un movimiento rápido del dedo basta, aunque no se arrastre lejos.
+            val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
             detectHorizontalDragGestures(
+                onDragStart = { tracker.resetTracking() },
                 onDragEnd = {
+                    val velocity = tracker.calculateVelocity().x
                     scope.launch {
                         val value = offset.value
                         val threshold = coverWidthPx * 0.28f
-                        val goNext = value < -threshold && currentNext != null
-                        val goPrevious = value > threshold && currentPrevious != null
+                        val flick = 1_100f
+                        val goNext = (value < -threshold || (velocity < -flick && value < 0)) && currentNext != null
+                        val goPrevious = (value > threshold || (velocity > flick && value > 0)) && currentPrevious != null
                         if (goNext || goPrevious) {
                             val target = if (goNext) -shift else shift
-                            offset.animateTo(target, tween(durationMillis = 170))
+                            offset.animateTo(target, tween(durationMillis = 200, easing = MareaEasing.Out))
                             val moved = if (goNext) swipeNext() else swipePrevious()
                             if (moved) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -210,6 +215,7 @@ fun SwipeableCover(
                 },
                 onHorizontalDrag = { change, amount ->
                     change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
                     scope.launch {
                         val raw = offset.value + amount
                         // Sin canción de ese lado se siente como una liga: cuesta arrastrar.

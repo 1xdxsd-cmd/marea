@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
  */
 class RadioQueue(
     private val extractorRepo: YouTubeExtractorRepository,
-    private val dao: MareaDao
+    private val dao: MareaDao,
+    private val engine: com.marea.music.data.recommend.RecommendationEngine? = null
 ) {
     suspend fun similarTo(
         seed: TrackItem,
@@ -30,6 +31,33 @@ class RadioQueue(
         val queuedTitles = alreadyQueued.map { titleKey(it) }.toSet()
         val seedTitle = titleKey(seed)
 
+        // 1) Artistas parecidos de verdad (Deezer): canciones del mismo artista y de sus
+        //    relacionados. Así "Los Picadientes" sigue con cumbia/banda, no con éxitos al azar.
+        val fromArtists = runCatching {
+            val e = engine ?: return@runCatching emptyList()
+            val artist = TitleCleaner.extractPrimaryArtist(seed.artist).ifBlank { seed.artist }
+            val own = e.findDeezerArtist(artist)?.let { e.deezerTopTracks(it.id, 8) }.orEmpty().shuffled().take(3)
+            val similar = e.similarArtistsTracks(artist, artists = 6, perArtist = 2)
+            // Una del mismo artista por cada tres de parecidos.
+            val mixed = mutableListOf<TrackItem>()
+            var oi = 0
+            similar.forEachIndexed { i, t ->
+                if (i % 3 == 0) own.getOrNull(oi++)?.let(mixed::add)
+                mixed += t
+            }
+            mixed
+        }.getOrDefault(emptyList())
+            .asSequence()
+            .filter { it.id !in queuedIds && key(it) !in queuedKeys }
+            .filter { !isSameSong(titleKey(it), seedTitle) && titleKey(it) !in queuedTitles }
+            .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
+            .distinctBy { com.marea.music.data.metadata.SongFilter.baseKey(it) }
+            .map { downloadedByKey[key(it)] ?: it }
+            .take(limit)
+            .toList()
+        if (fromArtists.size >= 5) return@withContext fromArtists
+
+        // 2) Respaldo: relacionadas de YouTube Music.
         val sourceUrl = seed.sourceUrl.ifBlank {
             runCatching {
                 extractorRepo.searchMusic("${seed.artist} ${seed.cleanTitle}", originalsOnly = true)
@@ -46,13 +74,13 @@ class RadioQueue(
             .filter { !isSameSong(titleKey(it), seedTitle) && titleKey(it) !in queuedTitles }
             .filter { TitleCleaner.isLikelyOriginalTrack(it.title, it.artist, "") }
             .filter { com.marea.music.data.metadata.SongFilter.isSong(it) }
-            .distinctBy { titleKey(it) }
+            .distinctBy { com.marea.music.data.metadata.SongFilter.baseKey(it) }
             // Si ya la tienes descargada, suena desde el teléfono.
             .map { downloadedByKey[key(it)] ?: it }
             .take(limit)
             .toList()
 
-        picked.ifEmpty {
+        (fromArtists + picked).distinctBy { it.id }.take(limit).ifEmpty {
             // Sin internet (o sin relacionadas): tus descargas, sin repetir.
             downloaded
                 .filter { it.id !in queuedIds && key(it) !in queuedKeys }

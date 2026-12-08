@@ -1,5 +1,7 @@
 package com.marea.music.ui.components
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,9 +85,27 @@ fun ArtistSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .height(380.dp)
             ) {
-                ArtworkBackdrop(url = heroCover)
+                // Foto a sangre del artista que se funde hacia abajo (estilo Square).
+                CoverArt(
+                    url = heroCover,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = androidx.compose.ui.graphics.RectangleShape,
+                    requestSize = 1000,
+                    fallback = Icons.Rounded.Person
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.35f),
+                                0.45f to Color.Transparent,
+                                1f to MareaBg
+                            )
+                        )
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -102,56 +122,57 @@ fun ArtistSheet(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CoverArt(
-                            url = heroCover,
-                            modifier = Modifier
-                                .size(84.dp)
-                                .glow(MareaAccent, spread = 12.dp, alpha = 0.4f)
-                                .border(2.dp, Glass.accent, CircleShape),
-                            shape = CircleShape,
-                            requestSize = 300,
-                            fallback = Icons.Rounded.Person
+                    Text(
+                        text = state.artistName.uppercase(),
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontFamily = com.marea.music.ui.theme.BricolageGrotesque,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 44.sp,
+                            lineHeight = 46.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        ),
+                        color = MareaText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassIconButton(
+                            icon = Icons.Rounded.Radio,
+                            contentDescription = "Radio de ${state.artistName}",
+                            onClick = onPlayRadio,
+                            size = 54.dp
                         )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            NeonTag("Artista")
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = state.artistName,
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MareaText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier
+                                .size(78.dp)
+                                .pressScale()
+                                .glow(MareaAccent, spread = 12.dp, alpha = 0.4f)
+                                .clip(CircleShape)
+                                .background(MareaText, CircleShape)
+                                .clickable(enabled = allArtistTracks.isNotEmpty()) {
+                                    onPlayTrack(allArtistTracks.first(), allArtistTracks)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Reproducir",
+                                tint = com.marea.music.ui.theme.MareaAccentDeep,
+                                modifier = Modifier.size(40.dp)
                             )
                         }
-                    }
-                    if (allArtistTracks.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            GlowButton(
-                                text = "Reproducir",
-                                icon = Icons.Rounded.PlayArrow,
-                                onClick = { onPlayTrack(allArtistTracks.first(), allArtistTracks) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            GlassIconButton(
-                                icon = Icons.Rounded.Radio,
-                                contentDescription = "Radio de ${state.artistName}",
-                                onClick = onPlayRadio,
-                                size = 52.dp,
-                                tint = MareaCyan
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            GlassIconButton(
-                                icon = Icons.Rounded.Shuffle,
-                                contentDescription = "Aleatorio",
-                                onClick = { onPlayShuffled(allArtistTracks) },
-                                size = 52.dp,
-                                tint = MareaCyan
-                            )
-                        }
+                        GlassIconButton(
+                            icon = Icons.Rounded.Shuffle,
+                            contentDescription = "Aleatorio",
+                            onClick = { if (allArtistTracks.isNotEmpty()) onPlayShuffled(allArtistTracks) },
+                            size = 54.dp
+                        )
                     }
                 }
             }

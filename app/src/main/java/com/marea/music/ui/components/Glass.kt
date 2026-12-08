@@ -147,12 +147,16 @@ fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
     val t3 by transition.animateFloat(
         0f, 1f, infiniteRepeatable(tween(27_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb3"
     )
+    val still = rememberReducedMotion()
     CompositionLocalProvider(LocalContentColor provides MareaText) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MareaBg)
             .drawBehind {
+                val p1 = if (still) 0.3f else t1
+                val p2 = if (still) 0.5f else t2
+                val p3 = if (still) 0.4f else t3
                 fun orb(color: Color, x: Float, y: Float, r: Float, a: Float) {
                     val c = Offset(size.width * x, size.height * y)
                     val radius = size.minDimension * r
@@ -162,10 +166,10 @@ fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
                         c
                     )
                 }
-                orb(MareaAccent, 0.05f + 0.35f * t1, 0.02f + 0.18f * t2, 0.95f, 0.30f)
-                orb(MareaCyan, 1.0f - 0.30f * t2, 0.38f + 0.22f * t3, 0.70f, 0.13f)
-                orb(MareaViolet, 0.15f + 0.30f * t3, 0.92f - 0.20f * t1, 0.85f, 0.22f)
-                orb(MareaAccentDeep, 0.85f - 0.4f * t1, 0.70f - 0.25f * t3, 0.55f, 0.16f)
+                orb(MareaAccent, 0.05f + 0.35f * p1, 0.02f + 0.18f * p2, 0.95f, 0.30f)
+                orb(MareaCyan, 1.0f - 0.30f * p2, 0.38f + 0.22f * p3, 0.70f, 0.13f)
+                orb(MareaViolet, 0.15f + 0.30f * p3, 0.92f - 0.20f * p1, 0.85f, 0.22f)
+                orb(MareaAccentDeep, 0.85f - 0.4f * p1, 0.70f - 0.25f * p3, 0.55f, 0.16f)
             },
         content = content
     )

@@ -79,6 +79,7 @@ import com.marea.music.domain.model.TrackItem
 import com.marea.music.ui.components.ArtworkBackdrop
 import com.marea.music.ui.components.CoverArt
 import com.marea.music.ui.components.pressScale
+import com.marea.music.ui.components.enterOnce
 import com.marea.music.ui.theme.MareaAccentDeep
 import com.marea.music.ui.components.Glass
 import com.marea.music.ui.components.GlassIconButton
@@ -234,12 +235,12 @@ fun HomeScreen(
             }
         }
         if (stagePages.isNotEmpty()) {
-            item(contentType = "stage") { HomeStage(stagePages) }
+            item(contentType = "stage") { Box(Modifier.enterOnce(0)) { HomeStage(stagePages) } }
         }
 
         if (recentTracks.size >= 2) {
             item(contentType = "recent") {
-                Column {
+                Column(Modifier.enterOnce(1)) {
                     SectionHeader("Escuchado recientemente")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -261,7 +262,7 @@ fun HomeScreen(
 
         if (topArtists.isNotEmpty()) {
             item(contentType = "artists") {
-                Column {
+                Column(Modifier.enterOnce(2)) {
                     SectionHeader("Radios de tus artistas", subtitle = "Cada artista con otros parecidos")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -281,7 +282,7 @@ fun HomeScreen(
 
         if (similarArtists.isNotEmpty()) {
             item(contentType = "similar_artists") {
-                Column {
+                Column(Modifier.enterOnce(3)) {
                     SectionHeader("Artistas similares", subtitle = "Parecidos a lo que más escuchas")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -301,7 +302,7 @@ fun HomeScreen(
 
         if (topTracks.isNotEmpty()) {
             item(contentType = "top_header") {
-                Column {
+                Column(Modifier.enterOnce(4)) {
                     SectionHeader(
                         title = if (radioWeekly) "Tu radio semanal" else "Tu radio mensual",
                         subtitle = if (radioWeekly) "Tus favoritas de la semana y canciones parecidas"

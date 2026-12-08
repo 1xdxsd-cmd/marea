@@ -33,7 +33,7 @@ class AppContainer(context: Context) {
     val downloadOrchestrator = DownloadOrchestrator(appContext, database.mareaDao())
     val listeningHistory = ListeningHistory(appContext)
     val backupManager = com.marea.music.data.backup.BackupManager(appContext, database.mareaDao(), listeningHistory)
-    val radioQueue = RadioQueue(extractorRepo, database.mareaDao())
+    val radioQueue = RadioQueue(extractorRepo, database.mareaDao(), recommendationEngine)
     val playerController = PlayerController(appContext, extractorRepo, listeningHistory, radioQueue)
     val podcastRepository = PodcastRepository(appContext, httpClient)
 

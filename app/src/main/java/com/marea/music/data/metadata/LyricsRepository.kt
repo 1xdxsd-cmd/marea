@@ -33,9 +33,9 @@ class LyricsRepository(
     private val cacheDir: File
 ) {
     private val http = httpClient.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
         .build()
     private val kuGou = KuGouLyrics(http)
 
@@ -69,6 +69,12 @@ class LyricsRepository(
             val wordTimed = async { runCatching { betterLyrics(artist, track, durationSeconds) }.getOrNull() }
             val exactJob = async { lrclibExact(artist, track, durationSeconds) }
             val kuGouJob = async { runCatching { kuGou.lyrics(track, primaryArtist(artist), durationSeconds) }.getOrNull() }
+            // Las búsquedas de respaldo arrancan ya, en paralelo, para no sumar esperas.
+            // Fuera del scope: si ya hay letra no hay que esperar a que termine.
+            val searchJob = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).async {
+                search("track_name=${enc(track)}&artist_name=${enc(artist)}", durationSeconds)
+                    ?: search("q=${enc("$artist $track")}", durationSeconds)
+            }
 
             val timed = wordTimed.await()
             val exact = exactJob.await()
@@ -85,11 +91,16 @@ class LyricsRepository(
                     source = "KuGou"
                 )
             }
-            if (exact?.syncedLyrics != null) return@coroutineScope exact
-            if (timed != null) return@coroutineScope timed.copy(plainLyrics = exact?.plainLyrics)
+            if (exact?.syncedLyrics != null) {
+                searchJob.cancel()
+                return@coroutineScope exact
+            }
+            if (timed != null) {
+                searchJob.cancel()
+                return@coroutineScope timed.copy(plainLyrics = exact?.plainLyrics)
+            }
 
-            val searched = search("track_name=${enc(track)}&artist_name=${enc(artist)}", durationSeconds)
-                ?: search("q=${enc("$artist $track")}", durationSeconds)
+            val searched = searchJob.await()
             if (searched?.syncedLyrics != null) return@coroutineScope searched
             exact ?: searched ?: runCatching { lyricsOvh(artist, track) }.getOrNull()
         }

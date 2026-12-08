@@ -287,11 +287,13 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.animation.AnimatedContent(
                                 targetState = selectedTab,
                                 transitionSpec = {
-                                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 60)) +
-                                        androidx.compose.animation.scaleIn(
-                                            androidx.compose.animation.core.tween(280),
-                                            initialScale = 0.97f
-                                        )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                                    // Se usa decenas de veces al día: rápido y sutil (180 ms entra, 90 ms sale).
+                                    (androidx.compose.animation.fadeIn(
+                                        androidx.compose.animation.core.tween(180, easing = com.marea.music.ui.components.MareaEasing.Out)
+                                    ) + androidx.compose.animation.scaleIn(
+                                        androidx.compose.animation.core.tween(180, easing = com.marea.music.ui.components.MareaEasing.Out),
+                                        initialScale = 0.985f
+                                    )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
                                 },
                                 label = "tabs"
                             ) { shownTab ->
@@ -451,7 +453,11 @@ class MainActivity : ComponentActivity() {
                             onOpenEffects = { showEffects = true },
                             isLiked = synced?.let { viewModel.isLiked(it, likedIds) } == true,
                             onToggleLike = viewModel::toggleLike,
-                            onOpenQueue = { showQueue = true }
+                            onOpenQueue = { showQueue = true },
+                            onPlayArtistRadio = { artist ->
+                                showFullPlayer = false
+                                viewModel.playArtistRadio(artist)
+                            }
                         )
                     }
 

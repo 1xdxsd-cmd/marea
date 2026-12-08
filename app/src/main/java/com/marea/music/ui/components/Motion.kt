@@ -54,12 +54,15 @@ import com.marea.music.ui.theme.MareaTextSecondary
  * Se hunde un poco al tocar y regresa con un resorte, como los botones de iPhone. No quita el
  * toque a nadie: se puede poner antes de cualquier `clickable`.
  */
-fun Modifier.pressScale(pressedScale: Float = 0.95f): Modifier = composed {
+fun Modifier.pressScale(pressedScale: Float = 0.97f): Modifier = composed {
     var pressed by remember { mutableStateOf(false) }
+    // Sutil (0.95–0.98): bajada rápida con curva fuerte de salida, regreso con resorte casi sin
+    // rebote. Principios de diseño de Emil Kowalski.
+    val target = pressedScale.coerceIn(0.95f, 0.98f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (pressed) spring(stiffness = Spring.StiffnessHigh)
-        else spring(dampingRatio = 0.45f, stiffness = 500f),
+        targetValue = if (pressed) target else 1f,
+        animationSpec = if (pressed) androidx.compose.animation.core.tween(120, easing = MareaEasing.Out)
+        else spring(dampingRatio = 0.8f, stiffness = 600f),
         label = "pressScale"
     )
     this
@@ -75,6 +78,49 @@ fun Modifier.pressScale(pressedScale: Float = 0.95f): Modifier = composed {
             scaleX = scale
             scaleY = scale
         }
+}
+
+/** Curvas propias: las de serie se sienten flojas. */
+object MareaEasing {
+    /** Salida fuerte: arranca rápido, ideal para entradas y respuestas a un toque. */
+    val Out = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    /** Para mover algo de un lugar a otro en pantalla. */
+    val InOut = androidx.compose.animation.core.CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+    /** Cajón tipo iOS. */
+    val Drawer = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+}
+
+/** El teléfono tiene las animaciones apagadas (accesibilidad): nada de movimiento decorativo. */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) == 0f
+    }
+}
+
+/**
+ * Entrada escalonada: aparece subiendo 8 dp con opacidad, [index] × 40 ms después de los
+ * anteriores. Solo la primera vez (no se repite al volver a desplazar la lista).
+ */
+fun Modifier.enterOnce(index: Int): Modifier = composed {
+    var shown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val progress = remember { androidx.compose.animation.core.Animatable(if (shown) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!shown) {
+            kotlinx.coroutines.delay(index.coerceAtMost(8) * 40L)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(320, easing = MareaEasing.Out))
+            shown = true
+        }
+    }
+    this.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 8.dp.toPx()
+    }
 }
 
 data class LiquidTab(val label: String, val icon: ImageVector)
@@ -99,7 +145,7 @@ fun LiquidTabBar(tabs: List<LiquidTab>, selected: Int, onSelect: (Int) -> Unit, 
         val itemWidth = maxWidth / tabs.size
         val indicatorX by animateDpAsState(
             targetValue = itemWidth * selected,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
             label = "tabIndicator"
         )
         // La píldora que se desliza.
@@ -118,8 +164,8 @@ fun LiquidTabBar(tabs: List<LiquidTab>, selected: Int, onSelect: (Int) -> Unit, 
             tabs.forEachIndexed { index, tab ->
                 val isSelected = index == selected
                 val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.12f else 1f,
-                    animationSpec = spring(dampingRatio = 0.4f, stiffness = 520f),
+                    targetValue = if (isSelected) 1.06f else 1f,
+                    animationSpec = androidx.compose.animation.core.tween(180, easing = MareaEasing.Out),
                     label = "tabIcon"
                 )
                 Column(
@@ -169,6 +215,7 @@ fun LiquidTabBar(tabs: List<LiquidTab>, selected: Int, onSelect: (Int) -> Unit, 
  * Marea) que gira despacio mientras suena. Inspirada en el CoverAura de Square.
  */
 fun Modifier.coverAura(tint: androidx.compose.ui.graphics.Color, playing: Boolean): Modifier = composed {
+    val reduced = rememberReducedMotion()
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "aura")
     val angle by transition.animateFloat(
         initialValue = 0f,
@@ -182,7 +229,7 @@ fun Modifier.coverAura(tint: androidx.compose.ui.graphics.Color, playing: Boolea
     this.drawBehind {
         val radius = size.maxDimension * 0.62f + 40.dp.toPx()
         val r = size.minDimension * 0.18f
-        val rad = Math.toRadians(angle.toDouble())
+        val rad = Math.toRadians(if (reduced) 0.0 else angle.toDouble())
         fun blob(color: androidx.compose.ui.graphics.Color, phase: Double, alpha: Float) {
             val c = androidx.compose.ui.geometry.Offset(
                 center.x + (kotlin.math.cos(rad + phase) * r).toFloat(),

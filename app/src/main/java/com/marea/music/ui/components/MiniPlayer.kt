@@ -103,14 +103,18 @@ fun MiniPlayer(
             // Desliza a la izquierda para la siguiente y a la derecha para la anterior.
             .pointerInput(playbackState.isAd) {
                 if (playbackState.isAd) return@pointerInput
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
+                    onDragStart = { tracker.resetTracking() },
                     onDragEnd = {
+                        val velocity = tracker.calculateVelocity().x
                         scope.launch {
                             val value = offset.value
                             val threshold = widthPx * 0.3f
-                            if (abs(value) > threshold) {
+                            val flick = abs(velocity) > 1_100f && kotlin.math.sign(velocity) == kotlin.math.sign(value)
+                            if (abs(value) > threshold || (flick && value != 0f)) {
                                 val toNext = value < 0
-                                offset.animateTo(if (toNext) -widthPx else widthPx, tween(150))
+                                offset.animateTo(if (toNext) -widthPx else widthPx, tween(180, easing = MareaEasing.Out))
                                 val moved = if (toNext) swipeNext() else swipePrevious()
                                 if (moved) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -124,6 +128,7 @@ fun MiniPlayer(
                     onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                     onHorizontalDrag = { change, amount ->
                         change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         scope.launch { offset.snapTo(offset.value + amount) }
                     }
                 )

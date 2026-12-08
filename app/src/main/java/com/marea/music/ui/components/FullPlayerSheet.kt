@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +110,8 @@ fun FullPlayerSheet(
     onOpenEffects: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: (TrackItem) -> Unit = {},
-    onOpenQueue: () -> Unit = {}
+    onOpenQueue: () -> Unit = {},
+    onPlayArtistRadio: (String) -> Unit = {}
 ) {
     val track = syncedTrack ?: playbackState.currentTrack ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -117,6 +119,20 @@ fun FullPlayerSheet(
     val (previousTrack, nextTrack) = playbackState.neighbors()
     var linesToShare by remember { mutableStateOf<List<String>?>(null) }
     var showVolumeBoost by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    // 0 = portada, 1 = letra (ocupa el lugar de la portada, como en Square y Apple Music).
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val effects by AudioEffectsManager.state.collectAsState()
+    val canLyrics = !playbackState.isAd && !track.isPodcast
+    val showLyrics = mode == 1 && canLyrics
+
+    // Fondo: el color de la portada baña la pantalla de arriba hacia abajo.
+    val bgTop by androidx.compose.animation.animateColorAsState(
+        androidx.compose.ui.graphics.lerp(coverTint, Color.Black, 0.30f), tween(900), label = "bgTop"
+    )
+    val bgMid by androidx.compose.animation.animateColorAsState(
+        androidx.compose.ui.graphics.lerp(coverTint, MareaBg, 0.72f), tween(900), label = "bgMid"
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -126,247 +142,214 @@ fun FullPlayerSheet(
         shape = RoundedCornerShape(0.dp),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            ArtworkBackdrop(url = track.bestCoverUrl, tint = coverTint)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp)
-                    .navigationBarsPadding()
-            ) {
-                Spacer(Modifier.height(8.dp))
-                PlayerTopBar(
-                    label = when {
-                        playbackState.isAd -> "Anuncio"
-                        track.isPodcast -> "Podcast"
-                        track.isDownloaded -> "Sin conexión"
-                        else -> "En streaming"
-                    },
-                    playbackState = playbackState,
-                    onDismiss = onDismiss,
-                    onOpenEqualizer = onOpenEqualizer,
-                    onOpenSleepTimer = onOpenSleepTimer
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to bgTop,
+                        0.55f to bgMid,
+                        1f to MareaBg
+                    )
                 )
-
-                Spacer(Modifier.height(26.dp))
-
-                // Portada flotante con halo: se encoge un poco en pausa.
-                val coverScale by animateFloatAsState(
-                    targetValue = if (playbackState.isPlaying || playbackState.isBuffering) 1f else 0.9f,
-                    animationSpec = spring(dampingRatio = 0.6f, stiffness = 300f),
-                    label = "coverScale"
-                )
-                // Desliza la portada: izquierda = siguiente, derecha = anterior.
-                SwipeableCover(
-                    track = track,
-                    previous = previousTrack,
-                    next = nextTrack,
-                    enabled = !playbackState.isAd,
-                    onSwipeNext = onSwipeNext,
-                    onSwipePrevious = onSwipePrevious
-                ) { swipeModifier ->
-                    Box(
-                        modifier = swipeModifier
-                            .fillMaxWidth(0.84f)
-                            .aspectRatio(1f)
-                            .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
-                            .coverAura(coverTint, playing = playbackState.isPlaying)
-                    ) {
-                        CoverArt(
-                            url = track.bestCoverUrl,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .border(1.dp, Glass.border, RoundedCornerShape(30.dp)),
-                            shape = RoundedCornerShape(30.dp),
-                            requestSize = 900
-                        )
-                        // Reflejo de cristal en la parte de arriba de la portada.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(0.45f)
-                                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)
-                                    )
-                                )
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(30.dp))
-
-                // Título, artista y acciones
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ) {
+            Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+                // ---- Área principal: portada a sangre o letra ----
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds()
+                ) {
                     AnimatedContent(
-                        targetState = track,
-                        contentKey = { it.id },
+                        targetState = showLyrics,
                         transitionSpec = {
-                            (fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 4 }) togetherWith
-                                fadeOut(tween(180))
+                            (fadeIn(tween(240, easing = MareaEasing.Out)) +
+                                androidx.compose.animation.scaleIn(tween(240, easing = MareaEasing.Out), initialScale = 0.97f)) togetherWith
+                                (fadeOut(tween(160)) + androidx.compose.animation.scaleOut(tween(160), targetScale = 1.02f))
                         },
-                        modifier = Modifier.weight(1f),
-                        label = "trackTitle"
-                    ) { shownTrack ->
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = shownTrack.cleanTitle.ifBlank { shownTrack.title },
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 24.sp
-                            ),
-                            color = MareaText,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = shownTrack.artist,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MareaCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = shownTrack.artist.isNotBlank() && !playbackState.isAd && !shownTrack.isPodcast) {
-                                    onArtistClick(shownTrack.artist)
-                                }
-                                .padding(vertical = 2.dp)
-                        )
-                    }
-                    }
-                    if (!playbackState.isAd && !track.isPodcast) {
-                        Spacer(Modifier.width(8.dp))
-                        // Me gusta: el corazón late al marcarlo.
-                        val heartScale by animateFloatAsState(
-                            targetValue = if (isLiked) 1f else 0.92f,
-                            animationSpec = spring(dampingRatio = 0.35f, stiffness = 500f),
-                            label = "heart"
-                        )
-                        GlassIconButton(
-                            icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (isLiked) "Quitar de Me gusta" else "Me gusta",
-                            onClick = { onToggleLike(track) },
-                            active = isLiked,
-                            tint = if (isLiked) MareaCyan else MareaText,
-                            modifier = Modifier.graphicsLayer { scaleX = heartScale; scaleY = heartScale }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Glass.fill, CircleShape)
-                                .border(1.dp, Glass.border, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            OneClickDownloadButton(
-                                status = track.downloadStatus,
-                                progress = track.downloadProgress,
-                                onClick = { onDownloadClick(track) }
+                        label = "playerMode"
+                    ) { lyricsMode ->
+                        if (lyricsMode) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .padding(top = 60.dp, start = 12.dp, end = 12.dp, bottom = 6.dp)
+                            ) {
+                                LyricsPanel(
+                                    lyrics = lyrics,
+                                    isLoading = isLoadingLyrics,
+                                    isPlaying = playbackState.isPlaying,
+                                    controls = lyricsControls.copy(onShareLines = { linesToShare = it }),
+                                    onSeekTo = onSeekTo,
+                                    fill = true
+                                )
+                            }
+                        } else {
+                            val coverScale by animateFloatAsState(
+                                targetValue = if (playbackState.isPlaying || playbackState.isBuffering) 1f else 0.94f,
+                                animationSpec = spring(dampingRatio = 0.6f, stiffness = 260f),
+                                label = "coverScale"
                             )
+                            SwipeableCover(
+                                track = track,
+                                previous = previousTrack,
+                                next = nextTrack,
+                                enabled = !playbackState.isAd,
+                                onSwipeNext = onSwipeNext,
+                                onSwipePrevious = onSwipePrevious,
+                                coverFraction = 1f
+                            ) { swipeModifier ->
+                                Box(
+                                    modifier = swipeModifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .graphicsLayer {
+                                            scaleX = coverScale
+                                            scaleY = coverScale
+                                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                                        }
+                                ) {
+                                    CoverArt(
+                                        url = track.bestCoverUrl,
+                                        modifier = Modifier.fillMaxSize(),
+                                        shape = androidx.compose.ui.graphics.RectangleShape,
+                                        requestSize = 1000
+                                    )
+                                    // Arriba se oscurece para leer la barra; abajo se funde con el fondo.
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(130.dp)
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                    listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)
+                                                )
+                                            )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(0.42f)
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                    listOf(Color.Transparent, bgMid)
+                                                )
+                                            )
+                                    )
+                                }
+                            }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(18.dp))
-
-                PositionedSeekBar(
-                    durationMs = playbackState.durationMs,
-                    seed = track.id,
-                    onSeek = onSeekTo,
-                    enabled = !playbackState.isAd,
-                    isPlaying = playbackState.isPlaying
-                )
-
-                Spacer(Modifier.height(14.dp))
-
-                PlayerControls(
-                    playbackState = playbackState,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onToggleShuffle = onToggleShuffle,
-                    onCycleRepeatMode = onCycleRepeatMode
-                )
-
-                if (!playbackState.isAd) {
-                    Spacer(Modifier.height(20.dp))
-                    val effects by AudioEffectsManager.state.collectAsState()
-                    val upcoming = playbackState.queue.size -
-                        (playbackState.queue.indexOfFirst { it.id == track.id } + 1).coerceAtLeast(0)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Barra superior flotante sobre la portada.
+                    Box(
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        PlayerPill(
-                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                            label = if (upcoming > 0) "Cola · $upcoming" else "Cola",
-                            onClick = onOpenQueue,
-                            modifier = Modifier.weight(1f)
+                        PlayerTopBar(
+                            label = when {
+                                playbackState.isAd -> "Anuncio"
+                                track.isPodcast -> "Podcast"
+                                track.isDownloaded -> "Sin conexión"
+                                else -> "En streaming"
+                            },
+                            playbackState = playbackState,
+                            onDismiss = onDismiss,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onOpenSleepTimer = onOpenSleepTimer
                         )
-                        PlayerPill(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "Efectos",
-                            onClick = onOpenEffects,
-                            active = effects.premium && effects.anyActive,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PlayerPill(
-                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            label = "Agregar",
-                            onClick = { onAddToPlaylist(track) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        val boostDb by VolumeBoostManager.boostDb.collectAsState()
-                        PlayerPill(
-                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = if (boostDb > 0) "+$boostDb dB" else "Volumen",
-                            onClick = { showVolumeBoost = true },
-                            active = boostDb > 0,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (showVolumeBoost) {
-                        val boostNow by VolumeBoostManager.boostDb.collectAsState()
-                        VolumeBoostDialog(current = boostNow, onDismiss = { showVolumeBoost = false })
                     }
                 }
 
-                Spacer(Modifier.height(28.dp))
+                // ---- Abajo: título, progreso, controles y modos ----
+                Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    if (playbackState.isAd) {
+                        GlassCard {
+                            Text(
+                                "Escuchas un anuncio porque estás en el plan gratis.",
+                                color = MareaText,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Con Premium no hay anuncios, saltas sin límite, descargas y tienes ecualizador.",
+                                color = MareaTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
 
-                if (track.isPodcast) {
-                    // Los episodios no tienen letra.
-                } else if (!playbackState.isAd) {
-                    LyricsPanel(
-                        lyrics = lyrics,
-                        isLoading = isLoadingLyrics,
-                        isPlaying = playbackState.isPlaying,
-                        controls = lyricsControls.copy(onShareLines = { linesToShare = it }),
-                        onSeekTo = onSeekTo
+                    TitleCapsule(
+                        track = track,
+                        playbackState = playbackState,
+                        isLiked = isLiked,
+                        onToggleLike = { onToggleLike(track) },
+                        onArtistClick = onArtistClick,
+                        onPlayArtistRadio = { onPlayArtistRadio(track.artist) }
                     )
-                } else {
-                    GlassCard {
-                        Text(
-                            "Escuchas un anuncio porque estás en el plan gratis.",
-                            color = MareaText,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Con Premium no hay anuncios, saltas sin límite, descargas y tienes ecualizador.",
-                            color = MareaTextSecondary,
-                            style = MaterialTheme.typography.bodySmall
+
+                    Spacer(Modifier.height(10.dp))
+
+                    PositionedSeekBar(
+                        durationMs = playbackState.durationMs,
+                        seed = track.id,
+                        onSeek = onSeekTo,
+                        enabled = !playbackState.isAd,
+                        isPlaying = playbackState.isPlaying
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    PlayerControls(
+                        playbackState = playbackState,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeatMode = onCycleRepeatMode
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    if (!playbackState.isAd) {
+                        PlayerModeBar(
+                            mode = if (showLyrics) 1 else 0,
+                            lyricsAvailable = canLyrics,
+                            effectsActive = effects.premium && effects.anyActive,
+                            onCover = { mode = 0 },
+                            onLyrics = { mode = 1 },
+                            onQueue = onOpenQueue,
+                            onEffects = onOpenEffects,
+                            onMore = { showMore = true }
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(28.dp))
             }
         }
+    }
+
+    if (showMore) {
+        PlayerMoreSheet(
+            track = track,
+            onDismiss = { showMore = false },
+            onAddToPlaylist = { onAddToPlaylist(track) },
+            onDownload = { onDownloadClick(track) },
+            onVolume = { showVolumeBoost = true },
+            onSleepTimer = onOpenSleepTimer,
+            onEqualizer = onOpenEqualizer,
+            onArtist = { onArtistClick(track.artist) },
+            onArtistRadio = { onPlayArtistRadio(track.artist) }
+        )
+    }
+    if (showVolumeBoost) {
+        val boostNow by VolumeBoostManager.boostDb.collectAsState()
+        VolumeBoostDialog(current = boostNow, onDismiss = { showVolumeBoost = false })
     }
 
     linesToShare?.let { lines ->
@@ -489,9 +472,9 @@ private fun PlayerControls(
                 androidx.compose.animation.AnimatedContent(
                     targetState = playbackState.isPlaying,
                     transitionSpec = {
-                        (androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = 500f), initialScale = 0.6f) +
-                            androidx.compose.animation.fadeIn(tween(120))) togetherWith
-                            (androidx.compose.animation.scaleOut(tween(120), targetScale = 0.6f) +
+                        (androidx.compose.animation.scaleIn(tween(160, easing = MareaEasing.Out), initialScale = 0.85f) +
+                            androidx.compose.animation.fadeIn(tween(160, easing = MareaEasing.Out))) togetherWith
+                            (androidx.compose.animation.scaleOut(tween(100), targetScale = 0.85f) +
                                 androidx.compose.animation.fadeOut(tween(100)))
                     },
                     label = "playIcon"

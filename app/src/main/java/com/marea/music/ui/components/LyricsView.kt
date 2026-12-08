@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -124,7 +125,9 @@ fun LyricsPanel(
     isLoading: Boolean,
     isPlaying: Boolean,
     controls: LyricsControls,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    /** Ocupa todo el espacio (modo Letra del reproductor) en vez de una tarjeta de 360 dp. */
+    fill: Boolean = false
 ) {
     val synced = remember(lyrics) { lyrics?.lines.orEmpty() }
     val plainLines = remember(lyrics) {
@@ -146,7 +149,11 @@ fun LyricsPanel(
 
     val translation = controls.translation.takeIf { controls.showTranslation }
 
-    GlassCard(shape = RoundedCornerShape(28.dp), contentPadding = 20.dp) {
+    GlassCard(
+        shape = RoundedCornerShape(28.dp),
+        contentPadding = 20.dp,
+        modifier = if (fill) Modifier.fillMaxSize() else Modifier
+    ) {
         if (selecting) {
             SelectionHeader(
                 count = selected.size,
@@ -242,9 +249,7 @@ fun LyricsPanel(
                 active = active,
                 translation = translation,
                 selected = selected,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp),
+                modifier = if (fill) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(360.dp),
                 onLineClick = { index ->
                     if (selecting) onLineSelectTap(index)
                     else onSeekTo((synced[index].timeMs - controls.offsetMs).coerceAtLeast(0L))

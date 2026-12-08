@@ -210,9 +210,83 @@ class RecommendationEngine(
                 )
                 explicit && original && com.marea.music.data.metadata.SongFilter.isSong(track)
             }
-            .distinctBy { normalizeKey(it.artist, it.cleanTitle.ifBlank { it.title }) }
+            .distinctBy { com.marea.music.data.metadata.SongFilter.baseKey(it) }
             .take(limit)
     }
+
+    // ---------- Artistas relacionados (Deezer) ----------
+
+    /** Un artista de Deezer con su foto. */
+    data class DeezerArtist(val id: Long, val name: String, val picture: String)
+
+    private val deezerArtistCache = ConcurrentHashMap<String, DeezerArtist>()
+    private val relatedCache = ConcurrentHashMap<Long, List<DeezerArtist>>()
+
+    /** El artista de Deezer que corresponde a [name], o null si no hay uno claro. */
+    suspend fun findDeezerArtist(name: String): DeezerArtist? = withContext(Dispatchers.IO) {
+        val target = TitleCleaner.extractPrimaryArtist(name).ifBlank { name }
+        val key = TitleCleaner.normalizeForMatching(target)
+        deezerArtistCache[key]?.let { return@withContext it }
+        runCatching {
+            val body = executeGet("https://api.deezer.com/search/artist?q=${URLEncoder.encode(target, "UTF-8")}&limit=5")
+                ?: return@runCatching null
+            val data = JSONObject(body).optJSONArray("data") ?: return@runCatching null
+            (0 until data.length()).map { data.getJSONObject(it) }
+                .firstOrNull { TitleCleaner.normalizeForMatching(it.optString("name")) == key }
+                ?: (0 until data.length()).map { data.getJSONObject(it) }
+                    .firstOrNull { TitleCleaner.isExplicitArtistMatch(target, it.optString("name"), it.optString("name")) }
+        }.getOrNull()?.let { obj ->
+            DeezerArtist(
+                id = obj.optLong("id"),
+                name = obj.optString("name"),
+                picture = obj.optString("picture_xl").ifBlank { obj.optString("picture_big") }
+            ).also { deezerArtistCache[key] = it }
+        }
+    }
+
+    /** Artistas parecidos de verdad (los "relacionados" de Deezer), no canciones sueltas. */
+    suspend fun relatedArtists(name: String, limit: Int = 12): List<DeezerArtist> = withContext(Dispatchers.IO) {
+        val artist = findDeezerArtist(name) ?: return@withContext emptyList()
+        relatedCache[artist.id]?.let { return@withContext it.take(limit) }
+        val list = runCatching {
+            val body = executeGet("https://api.deezer.com/artist/${artist.id}/related?limit=20")
+                ?: return@runCatching emptyList()
+            val data = JSONObject(body).optJSONArray("data") ?: return@runCatching emptyList()
+            (0 until data.length()).map { data.getJSONObject(it) }.map {
+                DeezerArtist(
+                    id = it.optLong("id"),
+                    name = it.optString("name"),
+                    picture = it.optString("picture_xl").ifBlank { it.optString("picture_big") }
+                )
+            }.filter { it.id > 0 && it.name.isNotBlank() }
+        }.getOrDefault(emptyList())
+        if (list.isNotEmpty()) relatedCache[artist.id] = list
+        list.take(limit)
+    }
+
+    /** Las canciones más populares de un artista de Deezer. */
+    suspend fun deezerTopTracks(artistId: Long, limit: Int = 10): List<TrackItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = executeGet("https://api.deezer.com/artist/$artistId/top?limit=$limit")
+                ?: return@runCatching emptyList()
+            val data = JSONObject(body).optJSONArray("data") ?: return@runCatching emptyList()
+            parseDeezerTracks(data)
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Canciones de artistas parecidos a [artistName]: [perArtist] de cada uno de [artists]
+     * relacionados, intercaladas (para radios).
+     */
+    suspend fun similarArtistsTracks(artistName: String, artists: Int = 6, perArtist: Int = 3): List<TrackItem> =
+        coroutineScope {
+            val related = relatedArtists(artistName, artists)
+            val lists = related.map { a -> async { deezerTopTracks(a.id, perArtist + 2).shuffled().take(perArtist) } }.awaitAll()
+            val out = mutableListOf<TrackItem>()
+            val max = lists.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until max) lists.forEach { l -> l.getOrNull(i)?.let(out::add) }
+            out
+        }
 
     private fun fetchDeezerArtistTopTracks(targetArtist: String): List<TrackItem> {
         return runCatching<List<TrackItem>> {
