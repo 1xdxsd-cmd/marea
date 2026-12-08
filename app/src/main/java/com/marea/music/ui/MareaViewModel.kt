@@ -431,6 +431,26 @@ class MareaViewModel(
         }
     }
 
+    /** Mezcla de un ánimo o género (chips del Inicio): canciones de la búsqueda, revueltas. */
+    fun playMood(query: String) {
+        radioPrepJob?.cancel()
+        radioPrepJob = viewModelScope.launch {
+            _uiMessage.value = "Preparando tu mezcla…"
+            val songs = runCatching { container.extractorRepo.searchMusic(query, originalsOnly = true) }
+                .getOrDefault(emptyList())
+                .let { com.marea.music.data.metadata.SongFilter.songsOnly(it) }
+                .let { com.marea.music.data.metadata.SongFilter.distinctSongs(it) }
+                .shuffled()
+                .take(25)
+            if (songs.isEmpty()) {
+                _uiMessage.value = "No encontramos canciones para esa mezcla"
+                return@launch
+            }
+            if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
+            playTrack(songs.first(), songs)
+        }
+    }
+
     /** Radio de un artista: sus canciones mezcladas con las de artistas parecidos. */
     fun playArtistRadio(rawArtist: String) {
         val primary = TitleCleaner.extractPrimaryArtist(rawArtist).ifBlank { rawArtist }

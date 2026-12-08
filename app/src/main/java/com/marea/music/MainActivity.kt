@@ -402,7 +402,9 @@ class MainActivity : ComponentActivity() {
                                     similarArtists = withPhotos(similarArtists),
                                     onPlayPersonalRadio = viewModel::playPersonalRadio,
                                     onPlayArtistRadio = viewModel::playArtistRadio,
-                                    isPlaying = playbackState.isPlaying
+                                    isPlaying = playbackState.isPlaying,
+                                    onOpenAccount = { selectedTab = 4 },
+                                    onPlayMood = viewModel::playMood
                                 )
 
                                 1 -> SearchScreen(

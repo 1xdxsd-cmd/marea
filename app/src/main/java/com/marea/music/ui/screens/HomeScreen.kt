@@ -127,7 +127,9 @@ fun HomeScreen(
     similarArtists: List<TopArtist> = emptyList(),
     onPlayPersonalRadio: (Boolean) -> Unit = {},
     onPlayArtistRadio: (String) -> Unit = {},
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    onOpenAccount: () -> Unit = {},
+    onPlayMood: (String) -> Unit = {}
 ) {
     var topQuery by remember { mutableStateOf("") }
     // "Tu radio": semanal o mensual.
@@ -143,78 +145,29 @@ fun HomeScreen(
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
+    // Diseño de Square: cabecera con saludo y avatar, chips de ánimo, encabezados grandes con
+    // una línea pequeña encima, "Selección rápida" en columnas y tarjetas con sombra suave.
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 20.dp, bottom = com.marea.music.ui.components.LocalBottomInset.current),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
     ) {
-        item(contentType = "greeting") {
+        item(contentType = "header") {
             Box {
-            // Gradient mesh: luces de color que se mezclan detrás del saludo.
-            com.marea.music.ui.components.MeshGradientBackground(
-                accent = MareaAccent,
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(bottom = 0.dp)
-            )
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                NeonTag("Marea")
-                Spacer(Modifier.height(10.dp))
-                // Kinetic type: el saludo aparece letra por letra.
-                com.marea.music.ui.components.KineticText(
-                    text = greeting(userName),
-                    style = TextStyle(
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
-                        fontFamily = BricolageGrotesque,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = MareaText
+                com.marea.music.ui.components.MeshGradientBackground(
+                    accent = MareaAccent,
+                    intensity = 0.8f,
+                    modifier = Modifier.matchParentSize()
                 )
-                Text(
-                    text = "¿Qué quieres escuchar hoy?",
-                    color = MareaTextSecondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column {
+                    SquareHomeHeader(
+                        greeting = greeting(userName),
+                        initial = userName.trim().take(1).uppercase().ifBlank { "M" },
+                        onAvatar = onOpenAccount
+                    )
+                    MoodChips(onMood = onPlayMood)
+                }
             }
-            }
-        }
-
-        item(contentType = "search_bar") {
-            OutlinedTextField(
-                value = topQuery,
-                onValueChange = { topQuery = it },
-                placeholder = { Text("Canciones, artistas o un link") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    IconButton(onClick = {
-                        val clip = clipboard.getText()?.text.orEmpty()
-                        if (clip.isNotBlank()) {
-                            topQuery = clip
-                            keyboard?.hide()
-                            onSearchSubmit(clip)
-                        }
-                    }) {
-                        Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        if (topQuery.isNotBlank()) {
-                            keyboard?.hide()
-                            onSearchSubmit(topQuery)
-                        }
-                    }
-                ),
-                colors = glassFieldColors(),
-                shape = RoundedCornerShape(28.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            )
         }
 
         // Escenario: tarjetas grandes que se deslizan con profundidad (mezcla, radios, artistas).
@@ -245,164 +198,87 @@ fun HomeScreen(
             }
         }
         if (stagePages.isNotEmpty()) {
-            item(contentType = "stage") { Box(Modifier.enterOnce(0)) { HomeStage(stagePages) } }
+            item(contentType = "stage") {
+                Box(Modifier.enterOnce(0).padding(top = 16.dp)) { HomeStage(stagePages) }
+            }
+        }
+
+        // Selección rápida: lo que más te gusta y recomendaciones, en columnas de 4.
+        val quick = (shownTop + recommendations).distinctBy { it.id }.take(20)
+        if (quick.isNotEmpty()) {
+            item(contentType = "quick") {
+                Column(Modifier.enterOnce(1)) {
+                    SquareHeading("Selección rápida", strapline = "Empieza la radio con una canción")
+                    QuickPicks(tracks = quick, currentTrackId = currentTrackId) { i -> onPlayTrack(quick[i], quick) }
+                }
+            }
         }
 
         if (recentTracks.size >= 2) {
             item(contentType = "recent") {
-                Column(Modifier.enterOnce(1)) {
-                    SectionHeader("Escuchado recientemente")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(recentTracks, key = { "recent_${it.id}" }) { track ->
-                            VinylItem(
-                                track = track,
-                                spinning = track.id == currentTrackId && isPlaying,
-                                highlighted = track.id == currentTrackId,
-                                onClick = { onPlayTrack(track, recentTracks) }
+                Column(Modifier.enterOnce(2)) {
+                    SquareHeading("Volver a escuchar")
+                    SquareCarousel(recentTracks) { track ->
+                        SquareTrackTile(track, playing = track.id == currentTrackId) { onPlayTrack(track, recentTracks) }
+                    }
+                }
+            }
+        }
+
+        if (shownTop.isNotEmpty()) {
+            item(contentType = "radio") {
+                Column(Modifier.enterOnce(3)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Box(Modifier.weight(1f)) {
+                            SquareHeading(
+                                if (radioWeekly) "Tu radio semanal" else "Tu radio mensual",
+                                strapline = if (radioWeekly) "Lo que más escuchaste esta semana" else "Lo que más escuchaste este mes"
                             )
+                        }
+                        SquarePlayButton(Modifier.padding(end = 20.dp)) { onPlayPersonalRadio(radioWeekly) }
+                    }
+                    Row(
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.marea.music.ui.components.GlassChip(text = "Semanal", selected = radioWeekly, onClick = { radioWeekly = true })
+                        com.marea.music.ui.components.GlassChip(text = "Mensual", selected = !radioWeekly, onClick = { radioWeekly = false })
+                    }
+                    QuickPicks(tracks = shownTop, currentTrackId = currentTrackId) { i -> onPlayTrack(shownTop[i], shownTop) }
+                }
+            }
+        }
+
+        if (topArtists.isNotEmpty()) {
+            item(contentType = "artist_radios") {
+                Column(Modifier.enterOnce(4)) {
+                    SquareHeading("Radios de tus artistas", strapline = "Radio")
+                    SquareCarousel(topArtists) { artist ->
+                        SquareArtistTile(artist.name, artist.coverUrl, subtitle = "Y artistas parecidos") {
+                            onPlayArtistRadio(artist.name)
                         }
                     }
                 }
             }
         }
 
-
-        if (topArtists.isNotEmpty()) {
-            item(contentType = "artists") {
-                Column(Modifier.enterOnce(2)) {
-                    SectionHeader("Radios de tus artistas", subtitle = "Cada artista con otros parecidos")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(topArtists, key = { "radio_${it.name}" }) { artist ->
-                            ArtistRadioCard(
-                                artist = artist,
-                                onPlay = { onPlayArtistRadio(artist.name) },
-                                onOpen = { onArtistClick(artist.name) }
-                            )
-                        }
+        if (artistMix.isNotEmpty()) {
+            item(contentType = "mix") {
+                Column(Modifier.enterOnce(5)) {
+                    SquareHeading("De tus artistas", strapline = "Más canciones de quienes escuchas")
+                    SquareCarousel(artistMix) { track ->
+                        SquareTrackTile(track, playing = track.id == currentTrackId) { onPlayTrack(track, artistMix) }
                     }
                 }
             }
         }
 
         if (similarArtists.isNotEmpty()) {
-            item(contentType = "similar_artists") {
-                Column(Modifier.enterOnce(3)) {
-                    SectionHeader("Artistas similares", subtitle = "Parecidos a lo que más escuchas")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(similarArtists, key = { "similar_${it.name}" }) { artist ->
-                            ArtistBubble(
-                                artist = artist,
-                                onOpen = { onArtistClick(artist.name) },
-                                onPlay = { onPlayArtistRadio(artist.name) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (topTracks.isNotEmpty()) {
-            item(contentType = "top_header") {
-                Column(Modifier.enterOnce(4)) {
-                    SectionHeader(
-                        title = if (radioWeekly) "Tu radio semanal" else "Tu radio mensual",
-                        subtitle = if (radioWeekly) "Tus favoritas de la semana y canciones parecidas"
-                        else "Tus favoritas del mes y canciones parecidas",
-                        actionIcon = Icons.Rounded.PlayArrow,
-                        actionLabel = "Escuchar tu radio",
-                        onAction = { onPlayPersonalRadio(radioWeekly) }
-                    )
-                    Row(
-                        modifier = Modifier.padding(start = 16.dp, bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        com.marea.music.ui.components.GlassChip(
-                            text = "Semanal",
-                            selected = radioWeekly,
-                            onClick = { radioWeekly = true }
-                        )
-                        com.marea.music.ui.components.GlassChip(
-                            text = "Mensual",
-                            selected = !radioWeekly,
-                            onClick = { radioWeekly = false }
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                }
-            }
-            itemsIndexed(shownTop, key = { _, t -> "top_${t.id}" }, contentType = { _, _ -> "top_row" }) { index, track ->
-                CompactTrackRow(
-                    track = track,
-                    rank = index + 1,
-                    isPlaying = track.id == currentTrackId,
-                    onPlay = { onPlayTrack(track, shownTop) },
-                    onArtistClick = { onArtistClick(track.artist) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onDownload = { onDownloadTrack(track) }
-                )
-            }
-        } else {
-            item(contentType = "top_empty") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .glass(RoundedCornerShape(22.dp))
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = MareaCyan,
-                        modifier = Modifier.glow(MareaAccent, spread = 8.dp, alpha = 0.4f)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "Escucha algunas canciones y aquí aparecerá tu top y más música de tus artistas.",
-                        color = MareaTextSecondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        }
-
-        if (artistMix.isNotEmpty() || isLoadingArtistMix) {
-            item(contentType = "mix") {
-                Column {
-                    SectionHeader(
-                        title = "De tus artistas",
-                        subtitle = "Más canciones de quienes más escuchas",
-                        actionIcon = if (artistMix.isNotEmpty()) Icons.Rounded.PlayArrow else null,
-                        actionLabel = "Reproducir todo",
-                        onAction = { artistMix.firstOrNull()?.let { onPlayTrack(it, artistMix) } }
-                    )
-                    if (artistMix.isEmpty()) {
-                        LoadingBox(height = 170.dp)
-                    } else {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(artistMix, key = { "mix_${it.id}" }) { track ->
-                                CoverCard(
-                                    title = track.cleanTitle.ifBlank { track.title },
-                                    subtitle = track.artist,
-                                    coverUrl = track.bestCoverUrl,
-                                    highlighted = track.id == currentTrackId,
-                                    onClick = { onPlayTrack(track, artistMix) }
-                                )
-                            }
-                        }
+            item(contentType = "similar") {
+                Column(Modifier.enterOnce(6)) {
+                    SquareHeading("Artistas similares", strapline = "Parecidos a lo que más escuchas")
+                    SquareCarousel(similarArtists) { artist ->
+                        SquareArtistTile(artist.name, artist.coverUrl, subtitle = "Artista") { onArtistClick(artist.name) }
                     }
                 }
             }
@@ -410,53 +286,40 @@ fun HomeScreen(
 
         if (playlists.isNotEmpty()) {
             item(contentType = "playlists") {
-                Column {
-                    SectionHeader("Tus playlists")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(playlists, key = { it.id }) { playlist ->
-                            val cover = playlist.coverUrl.ifBlank {
-                                playlist.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
-                            }
-                            CoverCard(
-                                title = playlist.name,
-                                subtitle = "${playlist.tracks.size} canciones",
-                                coverUrl = cover,
-                                fallbackIcon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                onClick = {
-                                    playlist.tracks.firstOrNull()?.let { first -> onPlayTrack(first, playlist.tracks) }
-                                }
-                            )
+                Column(Modifier.enterOnce(7)) {
+                    SquareHeading("Tus playlists")
+                    SquareCarousel(playlists) { playlist ->
+                        val cover = playlist.coverUrl.ifBlank {
+                            playlist.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
+                        }
+                        SquarePlaylistTile(playlist.name, "${playlist.tracks.size} canciones", cover) {
+                            playlist.tracks.firstOrNull()?.let { first -> onPlayTrack(first, playlist.tracks) }
                         }
                     }
                 }
             }
         }
 
-        item(contentType = "rec_header") {
-            SectionHeader(
-                title = "Recomendado para ti",
-                actionIcon = Icons.Rounded.Refresh,
-                actionLabel = "Actualizar",
-                actionFilled = false,
-                onAction = onRefreshRecommendations
-            )
-        }
-
-        if (isLoadingRecommendations && recommendations.isEmpty()) {
-            item(contentType = "loading") { LoadingBox(height = 160.dp) }
-        } else {
-            items(recommendations, key = { "rec_${it.id}" }, contentType = { "rec_row" }) { track ->
-                CompactTrackRow(
-                    track = track,
-                    isPlaying = track.id == currentTrackId,
-                    onPlay = { onPlayTrack(track, recommendations) },
-                    onArtistClick = { onArtistClick(track.artist) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onDownload = { onDownloadTrack(track) }
-                )
+        item(contentType = "recs") {
+            Column(Modifier.enterOnce(8)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) { SquareHeading("Recomendado para ti", strapline = "Hecho con lo que escuchas") }
+                    com.marea.music.ui.components.GlassIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Actualizar",
+                        onClick = onRefreshRecommendations,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        modifier = Modifier.padding(end = 20.dp)
+                    )
+                }
+                if (isLoadingRecommendations && recommendations.isEmpty()) {
+                    LoadingBox(height = 160.dp)
+                } else {
+                    QuickPicks(tracks = recommendations, currentTrackId = currentTrackId) { i ->
+                        onPlayTrack(recommendations[i], recommendations)
+                    }
+                }
             }
         }
     }

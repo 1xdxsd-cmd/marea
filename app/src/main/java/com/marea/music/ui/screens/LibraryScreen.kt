@@ -1,5 +1,12 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.marea.music.ui.screens
 
+import androidx.compose.ui.unit.sp
+import com.marea.music.ui.components.pressScale
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Backup
@@ -107,6 +114,9 @@ fun LibraryScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var openedPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
     var showBackup by remember { mutableStateOf(false) }
+    // Square: una sola tecla alterna cuadrícula y lista.
+    var gridLayout by remember { mutableStateOf(true) }
+    var pendingDelete by remember { mutableStateOf<LocalPlaylist?>(null) }
 
     // Tocar "Biblioteca" estando dentro de una playlist regresa a la pantalla principal.
     androidx.compose.runtime.LaunchedEffect(resetSignal) {
@@ -264,49 +274,57 @@ fun LibraryScreen(
     val isPremium = LocalIsPremium.current
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Cabecera de Square: el conteo pequeño arriba, "Biblioteca" grande y botones de cristal.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 24.dp, end = 20.dp, top = 18.dp),
+            verticalAlignment = Alignment.Bottom
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Tu biblioteca",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MareaText
-                )
-                Text(
-                    text = "${songCount(downloadedTracks.size)} sin conexión · ${playlists.size} playlists",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = when (selectedTab) {
+                        0 -> songCount(downloadedTracks.size) + " sin conexión"
+                        1 -> "${playlists.size} playlists"
+                        else -> "${activeDownloads.size} en cola"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
                     color = MareaTextSecondary
+                )
+                com.marea.music.ui.components.KineticText(
+                    text = "Biblioteca",
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontFamily = com.marea.music.ui.theme.BricolageGrotesque,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 40.sp,
+                        lineHeight = 44.sp
+                    ),
+                    color = MareaText,
+                    stepMs = 40L
                 )
             }
             GlassIconButton(
-                icon = Icons.Rounded.Backup,
-                contentDescription = "Respaldo",
-                onClick = { showBackup = true }
+                icon = Icons.Rounded.Add,
+                contentDescription = "Nueva playlist",
+                onClick = onCreateNewPlaylist,
+                size = 42.dp,
+                iconSize = 20.dp
             )
             Spacer(Modifier.width(8.dp))
             GlassIconButton(
-                icon = Icons.Rounded.FavoriteBorder,
-                contentDescription = "Apoyar en Ko-fi",
-                onClick = { uriHandler.openUri("https://ko-fi.com/jsguaman") },
-                tint = MareaCyan
+                icon = if (gridLayout) Icons.AutoMirrored.Rounded.QueueMusic else Icons.Rounded.GridView,
+                contentDescription = if (gridLayout) "Ver como lista" else "Ver como cuadrícula",
+                onClick = { gridLayout = !gridLayout },
+                size = 42.dp,
+                iconSize = 20.dp
             )
-        }
-
-        // Isometric: tus playlists (o descargas) apiladas en perspectiva, flotando.
-        val stackCovers = (playlists.mapNotNull { p ->
-            p.coverUrl.ifBlank { p.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty() }
-                .takeIf { it.isNotBlank() }
-        } + downloadedTracks.map { it.bestCoverUrl }.filter { it.isNotBlank() }).distinct().take(4)
-        if (stackCovers.size >= 2) {
-            com.marea.music.ui.components.IsometricStack(
-                covers = stackCovers,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(
+                icon = Icons.Rounded.Backup,
+                contentDescription = "Respaldo",
+                onClick = { showBackup = true },
+                size = 42.dp,
+                iconSize = 20.dp
             )
         }
 
@@ -320,7 +338,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val icons = listOf(Icons.Rounded.DownloadDone, Icons.AutoMirrored.Rounded.QueueMusic, Icons.Rounded.Downloading)
@@ -363,69 +381,64 @@ fun LibraryScreen(
             }
 
             1 -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    GlowButton(
-                        text = "Nueva playlist",
-                        icon = Icons.Rounded.Add,
-                        onClick = onCreateNewPlaylist,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-
-                    if (playlists.isEmpty()) {
-                        EmptyState("Crea tu primera playlist y junta tus canciones favoritas.")
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
-                        ) {
-                            items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 5.dp)
-                                        .glass(RoundedCornerShape(20.dp))
-                                        .clickable { openedPlaylist = playlist }
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val cover = playlist.coverUrl.ifBlank {
-                                        playlist.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
-                                    }
-                                    CoverArt(
-                                        url = cover,
-                                        modifier = Modifier.size(58.dp),
-                                        shape = RoundedCornerShape(15.dp),
-                                        requestSize = 200,
-                                        fallback = Icons.AutoMirrored.Rounded.PlaylistPlay
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = playlist.name,
-                                            color = MareaText,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = songCount(playlist.tracks.size),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MareaTextSecondary
-                                        )
-                                    }
-                                    IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Eliminar playlist",
-                                            tint = MareaTextSecondary
-                                        )
-                                    }
-                                }
-                            }
+                if (playlists.isEmpty()) {
+                    EmptyState("Crea tu primera playlist con el botón + y junta tus canciones favoritas.")
+                } else if (gridLayout) {
+                    // Cuadrícula de Square: portadas cuadradas con sombra suave y el nombre debajo.
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 10.dp,
+                            bottom = com.marea.music.ui.components.LocalBottomInset.current + 12.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(22.dp)
+                    ) {
+                        items(playlists.size, key = { playlists[it].id }) { index ->
+                            val playlist = playlists[index]
+                            LibraryGridTile(
+                                playlist = playlist,
+                                onClick = { openedPlaylist = playlist },
+                                onLongClick = { pendingDelete = playlist }
+                            )
                         }
                     }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 6.dp,
+                            bottom = com.marea.music.ui.components.LocalBottomInset.current
+                        )
+                    ) {
+                        items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
+                            LibraryListRow(
+                                playlist = playlist,
+                                onClick = { openedPlaylist = playlist },
+                                onLongClick = { pendingDelete = playlist }
+                            )
+                        }
+                    }
+                }
+                pendingDelete?.let { target ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pendingDelete = null },
+                        containerColor = Color(0xFF0E1C27),
+                        title = { Text("¿Eliminar \"${target.name}\"?", color = MareaText, fontWeight = FontWeight.ExtraBold) },
+                        text = { Text("Se borra la playlist, no las canciones descargadas.", color = MareaTextSecondary) },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                onDeletePlaylist(target.id)
+                                pendingDelete = null
+                            }) { Text("Eliminar", color = Color(0xFFFF6B7A), fontWeight = FontWeight.Bold) }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { pendingDelete = null }) {
+                                Text("Cancelar", color = MareaText)
+                            }
+                        }
+                    )
                 }
             }
 
@@ -577,3 +590,76 @@ private fun BackupDialog(onExport: () -> Unit, onImport: () -> Unit, onDismiss: 
         }
     )
 }
+
+private fun playlistCover(playlist: LocalPlaylist): String = playlist.coverUrl.ifBlank {
+    playlist.tracks.firstOrNull { it.bestCoverUrl.isNotBlank() }?.bestCoverUrl.orEmpty()
+}
+
+/** Tarjeta de la cuadrícula (Square `GridTile`): mantener presionado para eliminar. */
+@androidx.compose.runtime.Composable
+private fun LibraryGridTile(playlist: LocalPlaylist, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Column(
+        Modifier
+            .com_marea_press()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        CoverArt(
+            url = playlistCover(playlist),
+            shape = RoundedCornerShape(20.dp),
+            requestSize = 460,
+            fallback = Icons.AutoMirrored.Rounded.PlaylistPlay,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .softShadow(RoundedCornerShape(20.dp), 18.dp)
+        )
+        Text(
+            playlist.name,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MareaText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp)
+        )
+        Text(
+            songCount(playlist.tracks.size),
+            style = MaterialTheme.typography.bodySmall,
+            color = MareaTextSecondary,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+    }
+}
+
+/** Fila de la lista (Square `ListRow`). */
+@androidx.compose.runtime.Composable
+private fun LibraryListRow(playlist: LocalPlaylist, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .com_marea_press(0.98f)
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArt(
+            url = playlistCover(playlist),
+            shape = RoundedCornerShape(14.dp),
+            requestSize = 160,
+            fallback = Icons.AutoMirrored.Rounded.PlaylistPlay,
+            modifier = Modifier.size(52.dp).softShadow(RoundedCornerShape(14.dp), 10.dp)
+        )
+        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+            Text(
+                playlist.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MareaText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(songCount(playlist.tracks.size), style = MaterialTheme.typography.bodySmall, color = MareaTextSecondary)
+        }
+    }
+}
+
+private fun Modifier.com_marea_press(scale: Float = 0.96f): Modifier = this.then(Modifier.pressScale(scale))
