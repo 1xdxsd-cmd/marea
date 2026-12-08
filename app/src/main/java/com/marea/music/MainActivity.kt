@@ -167,7 +167,6 @@ class MainActivity : ComponentActivity() {
                     }
                     // Lo que hay en pantalla, para que el vidrio de la barra lo refracte.
                     val pageBackdrop = com.marea.music.ui.glass.backdrop.backdrops.rememberLayerBackdrop()
-                    }
                     // Sube cada vez que se toca la pestaña en la que ya estás: la pantalla vuelve a su inicio.
                     var tabReselect by remember { mutableIntStateOf(0) }
                     var trackForPlaylist by remember { mutableStateOf<TrackItem?>(null) }
