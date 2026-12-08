@@ -84,6 +84,7 @@ import com.marea.music.ui.components.LiquidTab
 import com.marea.music.ui.components.LocalBottomInset
 import com.marea.music.ui.components.LocalFrostSource
 import com.marea.music.ui.components.frostSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.marea.music.ui.components.LiquidTabBar
 import com.marea.music.ui.components.MiniPlayer
 import com.marea.music.ui.components.QueueSheet
@@ -137,6 +138,20 @@ class MainActivity : ComponentActivity() {
                     var showFullPlayer by remember { mutableStateOf(false) }
                     // Contenido que el vidrio de la barra y el mini reproductor muestra difuminado.
                     val frostSource = remember { FrostSource() }
+                    // Barra encogida al desplazar hacia abajo (estilo Square).
+                    var barCollapsed by remember { mutableStateOf(false) }
+                    val dockScroll = remember {
+                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                            override fun onPreScroll(
+                                available: androidx.compose.ui.geometry.Offset,
+                                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+                            ): androidx.compose.ui.geometry.Offset {
+                                if (available.y < -8f) barCollapsed = true
+                                else if (available.y > 8f) barCollapsed = false
+                                return androidx.compose.ui.geometry.Offset.Zero
+                            }
+                        }
+                    }
                     // Sube cada vez que se toca la pestaña en la que ya estás: la pantalla vuelve a su inicio.
                     var tabReselect by remember { mutableIntStateOf(0) }
                     var trackForPlaylist by remember { mutableStateOf<TrackItem?>(null) }
@@ -194,39 +209,56 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Aviso de versión nueva (lo controla el servidor de Marea).
-                    var availableUpdate by remember { mutableStateOf<com.marea.music.data.update.AppUpdate?>(null) }
-                    LaunchedEffect(Unit) {
+                    // Actualización automática: si el servidor tiene un APK más nuevo, se descarga e
+                    // instala solo. Solo la primera vez hace falta permitir "Instalar apps".
+                    var needsInstallPermission by remember { mutableStateOf<com.marea.music.data.update.AppUpdate?>(null) }
+                    LaunchedEffect(resumeTick.intValue) {
                         val update = container.updateChecker.check() ?: return@LaunchedEffect
-                        val prefs = getSharedPreferences("marea_update", MODE_PRIVATE)
-                        if (prefs.getInt("dismissed", 0) < update.versionCode) availableUpdate = update
+                        if (update.versionCode in updateAttempted) return@LaunchedEffect
+                        if (!com.marea.music.data.update.UpdateInstaller.canInstall(this@MainActivity)) {
+                            needsInstallPermission = update
+                            return@LaunchedEffect
+                        }
+                        needsInstallPermission = null
+                        updateAttempted += update.versionCode
+                        snackbarHostState.showSnackbar("Actualizando Marea a la versión ${update.version}…")
+                        val result = com.marea.music.data.update.UpdateInstaller.downloadAndInstall(
+                            applicationContext, container.httpClient, update
+                        )
+                        if (result == com.marea.music.data.update.UpdateInstaller.Result.FAILED) {
+                            snackbarHostState.showSnackbar("No se pudo descargar la actualización. Se intentará más tarde.")
+                            updateAttempted -= update.versionCode
+                        }
                     }
-                    availableUpdate?.let { update ->
-                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    needsInstallPermission?.let { update ->
                         androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { availableUpdate = null },
+                            onDismissRequest = { needsInstallPermission = null },
                             containerColor = androidx.compose.ui.graphics.Color(0xFF0E1C27),
                             title = {
                                 Text(
-                                    "Nueva versión de Marea ${update.version}",
+                                    "Marea ${update.version} está lista",
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
                                 )
                             },
                             text = {
-                                Text(update.notes.ifBlank { "Descarga la versión nueva para tener las últimas mejoras." })
+                                Text(
+                                    (update.notes.ifBlank { "Hay una versión nueva de Marea." }) +
+                                        "\n\nPara que Marea se actualice sola, permite \"Instalar apps de esta fuente\" " +
+                                        "una única vez. Después se actualiza sin preguntarte."
+                                )
                             },
                             confirmButton = {
                                 androidx.compose.material3.TextButton(onClick = {
-                                    availableUpdate = null
-                                    runCatching { uriHandler.openUri(update.apkUrl) }
-                                }) { Text("Descargar") }
+                                    needsInstallPermission = null
+                                    runCatching {
+                                        startActivity(com.marea.music.data.update.UpdateInstaller.permissionIntent(this@MainActivity))
+                                    }
+                                }) { Text("Permitir") }
                             },
                             dismissButton = {
-                                androidx.compose.material3.TextButton(onClick = {
-                                    getSharedPreferences("marea_update", MODE_PRIVATE).edit()
-                                        .putInt("dismissed", update.versionCode).apply()
-                                    availableUpdate = null
-                                }) { Text("Después") }
+                                androidx.compose.material3.TextButton(onClick = { needsInstallPermission = null }) {
+                                    Text("Ahora no")
+                                }
                             }
                         )
                     }
@@ -259,20 +291,57 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         bottomBar = {
-                            Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-                                MiniPlayer(
-                                    playbackState = playbackState,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onExpand = { showFullPlayer = true },
-                                    onSwipeNext = viewModel::playNext,
-                                    onSwipePrevious = viewModel::swipeToPrevious
-                                )
-                                GlassNavBar(
-                                    selected = selectedTab,
-                                    onSelect = {
-                                        if (it == selectedTab) tabReselect++ else selectedTab = it
+                            // Como en Square: al bajar por una lista, la barra se encoge a
+                            // [pestaña] [mini reproductor] [buscar]; al subir vuelve a crecer.
+                            val collapsed = barCollapsed && playbackState.currentTrack != null
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = collapsed,
+                                transitionSpec = {
+                                    (androidx.compose.animation.fadeIn(
+                                        androidx.compose.animation.core.tween(200, easing = com.marea.music.ui.components.MareaEasing.Out)
+                                    ) + androidx.compose.animation.scaleIn(
+                                        androidx.compose.animation.core.tween(220, easing = com.marea.music.ui.components.MareaEasing.Out),
+                                        initialScale = 0.96f
+                                    )) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110))
+                                },
+                                label = "dock"
+                            ) { isCollapsed ->
+                                if (isCollapsed) {
+                                    com.marea.music.ui.components.CompactDock(
+                                        tabIcon = NAV_DESTINATIONS[selectedTab].icon,
+                                        tabLabel = NAV_DESTINATIONS[selectedTab].label,
+                                        onTab = { barCollapsed = false },
+                                        onSearch = {
+                                            barCollapsed = false
+                                            selectedTab = 1
+                                        },
+                                        modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp)
+                                    ) {
+                                        MiniPlayer(
+                                            playbackState = playbackState,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onExpand = { showFullPlayer = true },
+                                            onSwipeNext = viewModel::playNext,
+                                            onSwipePrevious = viewModel::swipeToPrevious
+                                        )
                                     }
-                                )
+                                } else {
+                                    Column(modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+                                        MiniPlayer(
+                                            playbackState = playbackState,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onExpand = { showFullPlayer = true },
+                                            onSwipeNext = viewModel::playNext,
+                                            onSwipePrevious = viewModel::swipeToPrevious
+                                        )
+                                        GlassNavBar(
+                                            selected = selectedTab,
+                                            onSelect = {
+                                                if (it == selectedTab) tabReselect++ else selectedTab = it
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     ) { innerPadding ->
@@ -285,6 +354,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .frostSource(frostSource)
+                                .nestedScroll(dockScroll)
                                 .padding(top = innerPadding.calculateTopPadding())
                         ) {
                             // Cambio de pestaña suave: la nueva aparece con un leve acercamiento.
@@ -543,6 +613,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch { container.accessRepository.verify() }
+    }
+
+    /** Sube cada vez que la app vuelve al frente (por ejemplo, tras permitir instalar apps). */
+    private val resumeTick = androidx.compose.runtime.mutableIntStateOf(0)
+    /** Versiones que ya se intentaron instalar en esta sesión (no se repite en cada regreso). */
+    private val updateAttempted = mutableSetOf<Int>()
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick.intValue++
     }
 
     override fun onNewIntent(intent: Intent) {

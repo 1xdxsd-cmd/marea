@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -248,5 +249,51 @@ fun Modifier.coverAura(tint: androidx.compose.ui.graphics.Color, playing: Boolea
         blob(tint, 0.0, strength)
         blob(MareaAccent, Math.PI * 2 / 3, strength * 0.8f)
         blob(MareaCyan, Math.PI * 4 / 3, strength * 0.55f)
+    }
+}
+
+/**
+ * Barra encogida (estilo Square): un círculo de cristal con la pestaña actual, el mini reproductor
+ * al centro y un círculo para buscar. Tocar la pestaña vuelve a mostrar la barra completa.
+ */
+@Composable
+fun CompactDock(
+    tabIcon: ImageVector,
+    tabLabel: String,
+    onTab: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    player: @Composable () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DockCircle(icon = tabIcon, label = tabLabel, onClick = onTab, selected = true)
+        Box(modifier = Modifier.weight(1f)) { player() }
+        DockCircle(icon = androidx.compose.material.icons.Icons.Rounded.Search, label = "Buscar", onClick = onSearch)
+    }
+}
+
+@Composable
+private fun DockCircle(icon: ImageVector, label: String, onClick: () -> Unit, selected: Boolean = false) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .pressScale()
+            .frosted(shape, tint = Glass.frostTint, fallback = Glass.fillStrong)
+            .border(1.dp, Glass.border, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (selected) MareaCyan else MareaText,
+            modifier = Modifier.size(24.dp)
+        )
     }
 }

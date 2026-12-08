@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -145,14 +146,22 @@ fun FullPlayerSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to bgTop,
-                        0.55f to bgMid,
-                        1f to MareaBg
-                    )
-                )
+                .background(MareaBg)
         ) {
+            // Fondo como Square: la portada difuminada de verdad llena la pantalla, con un velo
+            // del color de la canción para que el texto se lea.
+            PlayerBlurBackground(url = if (playbackState.isAd) "" else track.bestCoverUrl)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to bgTop.copy(alpha = 0.25f),
+                            0.55f to bgMid.copy(alpha = 0.55f),
+                            1f to MareaBg.copy(alpha = 0.92f)
+                        )
+                    )
+            )
             Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                 // ---- Área principal: portada a sangre o letra ----
                 Box(
@@ -620,6 +629,34 @@ private fun VolumeBoostDialog(current: Int, onDismiss: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) { Text("Listo", color = MareaCyan, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** Portada desenfocada a pantalla completa; al cambiar de canción se funde con la nueva. */
+@Composable
+private fun PlayerBlurBackground(url: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.animation.Crossfade(
+        targetState = url,
+        animationSpec = tween(600, easing = MareaEasing.Out),
+        label = "playerBlur"
+    ) { coverUrl ->
+        if (coverUrl.isNotBlank()) {
+            val request = remember(coverUrl) {
+                coil.request.ImageRequest.Builder(context).data(coverUrl).size(200).build()
+            }
+            coil.compose.AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { scaleX = 1.25f; scaleY = 1.25f }
+                    .blur(70.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
+            )
+        } else {
+            Box(Modifier.fillMaxSize())
         }
     }
 }
