@@ -772,51 +772,7 @@ private fun Header(
                 //
                 // Height goes with the alpha, so the collapsed header is a bar
                 // rather than a bar with a blank line in it.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clickable(
-                            onClickLabel = stringResource(if (service == R.string.backend_spotify) R.string.backend_youtube else R.string.backend_spotify),
-                            onClick = {},
-                        )
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            // Marea: sin la línea "YouTube Music ⇆" (no se cambia de fuente).
-                            val height = 0
-                            layout(placeable.width, height) { placeable.place(0, 0) }
-                        }
-                        .graphicsLayer {
-                            clip = true
-                            alpha = (1f - collapse() * 1.6f).coerceIn(0f, 1f)
-                            transformOrigin = TransformOrigin(0f, 0f)
-                        },
-                ) {
-                    Icon(
-                        serviceIcon,
-                        contentDescription = stringResource(service),
-                        tint = InkDim,
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(15.dp),
-                    )
-                    Text(
-                        listOfNotNull(
-                            stringResource(service),
-                            name.takeIf { it.isNotBlank() },
-                        ).joinToString(" · "),
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = InkDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        PhosphorIcons.Regular.ArrowsLeftRight,
-                        contentDescription = null,
-                        tint = InkDim,
-                        modifier = Modifier.padding(start = 6.dp).size(14.dp),
-                    )
-                }
+                // Marea: sin la línea "YouTube Music ⇆" (Marea no cambia de fuente ni usa cuenta de Google).
                 // The app's own name, at the size the account name used to be.
                 // It is what the page is, and unlike the account it is worth
                 // reading at a glance; it shrinks a little as the header
