@@ -68,11 +68,32 @@ module.exports = function createAlexa(opts) {
       const id = (it.playlistItemData && it.playlistItemData.videoId) || (walk(it, "videoId", [])[0]);
       const cols = (it.flexColumns || []).map((c) => runsText((c.musicResponsiveListItemFlexColumnRenderer || {}).text));
       if (!id || !cols[0]) continue;
-      const byline = ((it.flexColumns[1] || {}).musicResponsiveListItemFlexColumnRenderer || {}).text;
-      const artist = byline && byline.runs ? (byline.runs[0] || {}).text : "";
-      out.push({ id, t: cols[0], a: artist || "" });
+      // Byline: "Artista1 & Artista2 • Álbum • 3:05" → todos los artistas antes del primer " • ".
+      const byline = (cols[1] || "").split(" • ")[0];
+      const artists = byline.split(/\s*,\s*|\s+(?:&|y|x|feat\.?|ft\.?)\s+/i).map((x) => x.trim()).filter(Boolean);
+      out.push({ id, t: cols[0], a: artists[0] || "", all: byline });
     }
-    return out;
+    return rank(out, q);
+  }
+  // Primero lo que coincide con lo pedido: artista principal > cualquier artista > título.
+  function rank(list, q) {
+    const nq = norm(q), words = nq.split(" ").filter((w) => w.length > 1);
+    const score = (x) => {
+      const a = norm(x.a), all = norm(x.all), t = norm(x.t);
+      let s = 0;
+      if (a && (nq === a || nq.startsWith(a + " ") || nq.endsWith(" " + a))) s += 6;
+      else if (a && nq.includes(a)) s += 4;
+      if (t === nq || t.startsWith(nq + " ")) s += 7; // "ella baila sola" → la canción, no la banda
+      // "peso pluma ella baila sola": si además de nombrar al artista se pide un título, el título manda.
+      const rest = a && nq.includes(a) ? nq.replace(a, " ").split(" ").filter((w) => w.length > 1) : [];
+      if (rest.length) { const tw = t.split(" "); const hit = rest.filter((w) => tw.includes(w)).length; s += hit === rest.length ? 6 : hit ? 1 : -4; }
+      if (all && all !== a && all.split(" ").length && words.length && words.every((w) => all.includes(w))) s += 2;
+      const hay = (t + " " + all).split(" ");
+      s += words.filter((w) => hay.includes(w)).length / Math.max(1, words.length) * 3;
+      return s;
+    };
+    // El orden de YouTube Music también cuenta (es su relevancia): resta un poco por posición.
+    return list.map((x, i) => ({ x, i, s: score(x) - i * 0.4 })).sort((p, r) => r.s - p.s || p.i - r.i).map((o) => o.x);
   }
   async function radio(videoId) {
     const j = await ytmPost("next", { videoId, playlistId: "RDAMVM" + videoId, isAudioOnly: true });
@@ -135,6 +156,8 @@ module.exports = function createAlexa(opts) {
     if (!q) return reply({ outputSpeech: say("¿Qué quieres escuchar?"), reprompt: { outputSpeech: say("Dime una canción o un artista.") }, shouldEndSession: false });
     const found = await searchSongs(q);
     if (!found.length) return reply({ outputSpeech: say("No encontré " + q + " en Marea.") });
+    // Solo el nombre de un artista ("pon peso pluma") → su radio, no una canción suelta.
+    if (norm(found[0].a) === norm(q) && norm(found[0].t) !== norm(q)) return playArtist(req, body, q);
     let rest = [];
     try { rest = await radio(found[0].id); } catch (e) {}
     startQueue(u, dedupe([found[0]].concat(rest)));
@@ -146,7 +169,7 @@ module.exports = function createAlexa(opts) {
     const found = await searchSongs(name);
     if (!found.length) return reply({ outputSpeech: say("No encontré a " + name + ".") });
     const n = norm(name);
-    let own = found.filter((x) => norm(x.a).includes(n) || n.includes(norm(x.a)));
+    let own = found.filter((x) => x.a && (norm(x.a).includes(n) || n.includes(norm(x.a))));
     if (!own.length) own = found.slice(0, 1);
     own = own.slice(0, 8).sort(() => Math.random() - 0.5);
     let rest = [];
