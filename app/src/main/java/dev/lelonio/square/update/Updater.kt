@@ -126,35 +126,26 @@ class Updater(context: Context) {
         val notes: String,
     )
 
+    /**
+     * Marea: la versión más nueva la anuncia el servidor de Marea (`/v1/app-version`, que lee el
+     * APK subido), nunca las versiones de Square en GitHub: así solo se instala Marea.
+     */
     private fun latestRelease(): Release? {
-        val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases/latest")
-            .header("Accept", "application/vnd.github+json")
-            .build()
-
+        val base = BuildConfig.ACCESS_SERVER_URL.trimEnd('/')
+        if (base.isBlank() || base.contains("example.com")) return null
+        val request = Request.Builder().url("$base/v1/app-version").build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
             val body = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
                 ?: return null
-            val tag = body["tag_name"]?.jsonPrimitive?.content?.removePrefix("v") ?: return null
-            val apks = (body["assets"] as? JsonArray)
-                ?.filterIsInstance<JsonObject>()
-                ?.filter { it["name"]?.jsonPrimitive?.content?.endsWith(".apk") == true }
-                .orEmpty()
-            // One APK per ABI and a universal one: the phone's own first, in
-            // the order it prefers them, then the universal, then whatever
-            // there is, for a release that ships a single APK.
-            fun named(part: String) = apks.firstOrNull {
-                it["name"]?.jsonPrimitive?.content?.contains(part) == true
-            }
-            val asset = android.os.Build.SUPPORTED_ABIS.firstNotNullOfOrNull(::named)
-                ?: named("universal")
-                ?: apks.firstOrNull()
-                ?: return null
-            val url = asset["browser_download_url"]?.jsonPrimitive?.content ?: return null
-            val size = asset["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-            val notes = body["body"]?.jsonPrimitive?.content.orEmpty().trim()
-            return Release(tag, url, size, notes)
+            if (body["ok"]?.jsonPrimitive?.content != "true") return null
+            val code = body["versionCode"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null
+            if (code <= BuildConfig.VERSION_CODE) return null
+            val version = body["version"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "1.0.$code"
+            val raw = body["apkUrl"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "/downloads/latest.apk"
+            val url = if (raw.startsWith("http")) raw else "$base/${raw.trimStart('/')}"
+            val notes = body["notes"]?.jsonPrimitive?.content.orEmpty().trim()
+            return Release(version, url, 0L, notes)
         }
     }
 
@@ -338,7 +329,7 @@ class Updater(context: Context) {
     companion object {
         private const val TAG = "Updater"
 
-        const val REPO = "Lelonio/Square"
+        const val REPO = "1xdxsd-cmd/marea"
 
         /** Told apart from a network failure so the UI can offer the way out. */
         const val REASON_PERMISSION = "permission"
