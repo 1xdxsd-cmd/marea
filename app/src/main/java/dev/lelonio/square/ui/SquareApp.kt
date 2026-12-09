@@ -1520,11 +1520,14 @@ fun SquareApp(
             },
         )
         val ready = state as? MainViewModel.UiState.Ready
-        val tabAccount = remember(serviceLabel, ready?.displayName, ready?.avatarUrl) {
+        val mareaCtx = androidx.compose.ui.platform.LocalContext.current
+        val mareaState by dev.lelonio.square.marea.MareaAccess.get(mareaCtx).state.collectAsStateWithLifecycle()
+        val mareaName = (mareaState as? dev.lelonio.square.marea.AccessState.SignedIn)?.name.orEmpty()
+        val tabAccount = remember(serviceLabel, mareaName) {
             dev.lelonio.square.ui.components.TabAccount(
                 service = serviceLabel,
-                name = ready?.displayName.orEmpty(),
-                avatarUrl = ready?.avatarUrl,
+                name = mareaName,
+                avatarUrl = null,
                 onOpenSettings = { openSettings.value() },
             )
         }

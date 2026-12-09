@@ -119,11 +119,14 @@ object YouTubePlayerFactory {
                             ?.takeIf(SongCounterparts::wanted)
                             ?.let { video -> SongCounterparts.known(video)?.let { retitle(exo, video, it) } }
                         // The next one asked for now, while this one plays.
+                        // Marea: las dos siguientes, para que saltar también sea inmediato.
                         val next = exo.nextMediaItemIndex
                         if (next >= 0) {
-                            exo.getMediaItemAt(next).mediaId
-                                .takeIf { it.startsWith(YouTubeBackend.URI_SCHEME) }
-                                ?.let(YouTubeStreams::prefetch)
+                            for (i in next until minOf(next + 2, exo.mediaItemCount)) {
+                                exo.getMediaItemAt(i).mediaId
+                                    .takeIf { it.startsWith(YouTubeBackend.URI_SCHEME) }
+                                    ?.let(YouTubeStreams::prefetch)
+                            }
                         }
                     }
                 })

@@ -34,6 +34,14 @@ class SquareApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         // Marea: plan Gratis (anuncios y saltos).
         dev.lelonio.square.marea.MareaFreePlan.init(this)
+        // Marea: prepara NewPipe y el reproductor de YouTube en segundo plano al abrir,
+        // para que la primera canción no espere 1-3 s a descargar y descifrar el player.
+        Thread({
+            runCatching {
+                dev.lelonio.square.backend.youtube.YouTubeStreams.ensureNewPipe()
+                dev.lelonio.square.backend.youtube.YouTubeStreams.info("dQw4w9WgXcQ")
+            }
+        }, "MareaWarmup").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
         // First, so a crash anywhere below is written down; see Report.
         dev.lelonio.square.diagnostics.Report.install(this)
         // Dev builds only: each composable's name in a system trace, while

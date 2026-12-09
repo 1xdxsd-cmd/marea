@@ -1108,7 +1108,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
         private const val PLAYLIST_URL = "https://www.youtube.com/playlist?list="
 
-        private val ANONYMOUS = BackendAuthState.LoggedIn("YouTube Music")
+        private val ANONYMOUS = BackendAuthState.LoggedIn("")
 
         /** `https://www.youtube.com/watch?v=<id>` and its short forms. */
         private fun videoIdOf(url: String?): String? {
