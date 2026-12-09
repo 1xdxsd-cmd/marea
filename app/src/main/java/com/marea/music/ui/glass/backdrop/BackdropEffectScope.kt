@@ -9,6 +9,7 @@
  */
 package com.marea.music.ui.glass.backdrop
 
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
@@ -94,6 +95,9 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         padding = 0f
         renderEffect = null
         holdRefreshMillis = null
+        // Antes de medirse la superficie no tiene tamaño: leerlo truena ("Size is unspecified").
+        // Sin tamaño no hay vidrio que dibujar; se aplica en cuanto la superficie se mide.
+        if (size.isUnspecified || size.width <= 0f || size.height <= 0f) return
         effects()
     }
 

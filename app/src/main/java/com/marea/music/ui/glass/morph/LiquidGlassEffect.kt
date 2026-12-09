@@ -4,6 +4,7 @@
 
 package com.marea.music.ui.glass.morph
 
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.marea.music.ui.glass.backdrop.BackdropEffectScope
@@ -46,7 +47,7 @@ fun BackdropEffectScope.liquidGlassMaterial(
     groupShadow: Boolean = false,
 ) {
     if (!isRuntimeShaderSupported() || !LiquidGlassRenderer.enabled) return
-    if (size.width <= 0f || size.height <= 0f) return
+    if (size.isUnspecified || size.width <= 0f || size.height <= 0f) return
 
     // The recorded layer's pixels per logical pixel.
     val dpr = density * contentScale
