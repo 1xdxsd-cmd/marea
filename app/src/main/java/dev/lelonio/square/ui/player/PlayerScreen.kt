@@ -127,6 +127,8 @@ import dev.lelonio.square.ui.glass.LiquidButton
 import dev.lelonio.square.ui.library.formatDuration
 import dev.lelonio.square.ui.theme.softShadow
 import com.adamglin.phosphoricons.regular.MonitorPlay
+import com.adamglin.phosphoricons.fill.ArrowCircleDown
+import com.adamglin.phosphoricons.regular.DownloadSimple
 import com.adamglin.phosphoricons.regular.Gauge
 import com.adamglin.phosphoricons.regular.MusicNotes
 import com.adamglin.PhosphorIcons
@@ -1756,7 +1758,8 @@ fun PlayerScreen(
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = videoFileId != null && !panelOpen && !sideways,
+                            // Marea: sin cambiar al video de YouTube.
+                            visible = MAREA_SHOW_VIDEO && videoFileId != null && !panelOpen && !sideways,
                             enter = fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.9f),
                             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f),
                         ) {
@@ -2498,7 +2501,18 @@ private fun TopBar(
         // Every YouTube Music track is a video underneath, and switching to it
         // is the thing this app cannot do itself — so it hands the track over
         // at the position it had reached rather than pretending otherwise.
-        if (onWatchVideo != null) {
+        // Marea: descargar la canción que suena (solo Premium; ver MainViewModel.toggleTrackDownload).
+        val mareaDownload = dev.lelonio.square.marea.MareaNowPlaying.download.value
+        if (mareaDownload != null) {
+            GlassButton(backdrop, onClick = mareaDownload.toggle) {
+                Icon(
+                    if (mareaDownload.kept) PhosphorIcons.Fill.ArrowCircleDown else PhosphorIcons.Regular.DownloadSimple,
+                    contentDescription = stringResource(if (mareaDownload.kept) R.string.remove_download else R.string.download),
+                    tint = panelTint(mareaDownload.kept),
+                )
+            }
+        }
+        if (MAREA_SHOW_VIDEO && onWatchVideo != null) {
             GlassButton(backdrop, onClick = onWatchVideo) {
                 Icon(
                     PhosphorIcons.Regular.YoutubeLogo,
@@ -3546,4 +3560,5 @@ private fun speedLabel(speed: Float): String {
     return format.format(speed.toDouble()) + "×"
 }
 
-
+/** Marea: el reproductor es solo de música, sin el botón para ver el video de YouTube. */
+private const val MAREA_SHOW_VIDEO = false

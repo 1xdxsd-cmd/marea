@@ -177,7 +177,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * rather than the public catalogue.
      */
     override suspend fun playlists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
-        if (!account.isSignedIn) return@withContext emptyList()
+        // Marea: sin cuenta de Google, la biblioteca son las playlists locales de Marea.
+        if (!account.isSignedIn) return@withContext mareaPlaylists()
 
         YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
             .getOrThrow()
@@ -551,8 +552,39 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     .map(::toCatalogTrack)
             }
 
+            // Marea: una playlist local (o "Me gusta" sin cuenta de Google).
+            uri.startsWith(PLAYLIST_PREFIX) && isMareaLocal(id) -> mareaTracks(id)
+
             else -> playlistTracks(id, wholePlaylist(id))
         }
+    }
+
+    private fun isMareaLocal(id: String) = !account.isSignedIn && MareaLocalPlaylists.isLocal(id)
+
+    /** Las playlists locales de Marea como las muestra la biblioteca de Square. */
+    private fun mareaPlaylists(): List<CatalogPlaylist> =
+        MareaLocalPlaylists.playlists().map { entry ->
+            CatalogPlaylist(
+                uri = "$PLAYLIST_PREFIX${entry.id}",
+                name = entry.name,
+                artworkUrl = entry.tracks.firstNotNullOfOrNull { MareaLocalPlaylists.meta(it)?.artworkUrl },
+            )
+        }
+
+    /**
+     * Las canciones de una playlist local: con sus datos guardados, y las que aún no los tengan se
+     * piden a YouTube Music de una sola vez (y se guardan para verse sin internet).
+     */
+    private suspend fun mareaTracks(id: String): List<CatalogTrack> {
+        val uris = MareaLocalPlaylists.tracks(id)
+        val missing = uris.filter { MareaLocalPlaylists.meta(it) == null }
+        if (missing.isNotEmpty()) {
+            val found = missing.map(::videoIdOfUri).chunked(200).flatMap { ids ->
+                runCatching { YouTube.queue(videoIds = ids).getOrThrow() }.getOrDefault(emptyList())
+            }.map { toCatalogTrack(it) }
+            MareaLocalPlaylists.rememberTracks(found)
+        }
+        return uris.mapNotNull { MareaLocalPlaylists.meta(it) }
     }
 
     /**
@@ -567,7 +599,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     suspend fun tracksIfChanged(uri: String, stamp: String?): Pair<String?, List<CatalogTrack>?> =
         withContext(Dispatchers.IO) {
             val listed = uri.startsWith(PLAYLIST_PREFIX) || uri.startsWith(VIDEOS_PREFIX)
-            if (!listed || isStation(uri)) return@withContext null to tracksOf(uri)
+            if (!listed || isStation(uri) || isMareaLocal(uri.substringAfterLast(':'))) return@withContext null to tracksOf(uri)
             val id = uri.substringAfterLast(':')
             val first = YouTube.playlist(id).getOrThrow()
             val now = stampOf(first)
@@ -807,11 +839,16 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         return found
     }
 
+    // Marea: siempre se pueden hacer playlists (locales si no hay cuenta de Google).
     override val canEditPlaylists: Boolean
-        get() = account.isSignedIn
+        get() = true
 
     override suspend fun createPlaylist(name: String, description: String, public: Boolean): CatalogPlaylist =
         withContext(Dispatchers.IO) {
+            if (!account.isSignedIn) {
+                val entry = MareaLocalPlaylists.create(name)
+                return@withContext CatalogPlaylist(uri = "$PLAYLIST_PREFIX${entry.id}", name = entry.name, artworkUrl = null)
+            }
             // Blocking upstream, deliberately not wrapped in runCatching there:
             // a failure has to reach the caller, which is a screen waiting to
             // open what it just made.
@@ -821,12 +858,20 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
 
     override suspend fun renamePlaylist(uri: String, name: String) {
         withContext(Dispatchers.IO) {
+            if (isMareaLocal(uri.substringAfterLast(':'))) {
+                MareaLocalPlaylists.rename(uri.substringAfterLast(':'), name)
+                return@withContext
+            }
             YouTube.renamePlaylist(uri.substringAfterLast(':'), name).getOrThrow()
         }
     }
 
     override suspend fun deletePlaylist(uri: String) {
         withContext(Dispatchers.IO) {
+            if (isMareaLocal(uri.substringAfterLast(':'))) {
+                MareaLocalPlaylists.delete(uri.substringAfterLast(':'))
+                return@withContext
+            }
             YouTube.deletePlaylist(uri.substringAfterLast(':')).getOrThrow()
         }
     }
@@ -839,7 +884,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * is the like button, see [addToPlaylist].
      */
     override suspend fun writablePlaylists(): List<CatalogPlaylist> = withContext(Dispatchers.IO) {
-        if (!account.isSignedIn) return@withContext emptyList()
+        if (!account.isSignedIn) return@withContext mareaPlaylists()
         YouTube.library(LIKED_PLAYLISTS_BROWSE_ID)
             .getOrThrow()
             .items
@@ -859,6 +904,10 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun addToPlaylist(playlistUri: String, trackUri: String) {
         withContext(Dispatchers.IO) {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+            if (isMareaLocal(playlistId)) {
+                MareaLocalPlaylists.add(playlistId, trackUri)
+                return@withContext
+            }
             val videoId = videoIdOfUri(trackUri)
             if (playlistId == LIKED_MUSIC_ID) {
                 YouTube.likeVideo(videoId, like = true).getOrThrow()
@@ -871,6 +920,10 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
     override suspend fun removeFromPlaylist(playlistUri: String, trackUri: String) {
         withContext(Dispatchers.IO) {
             val playlistId = playlistUri.removePrefix(PLAYLIST_PREFIX)
+            if (isMareaLocal(playlistId)) {
+                MareaLocalPlaylists.remove(playlistId, trackUri)
+                return@withContext
+            }
             val videoId = videoIdOfUri(trackUri)
             if (playlistId == LIKED_MUSIC_ID) {
                 YouTube.likeVideo(videoId, like = false).getOrThrow()

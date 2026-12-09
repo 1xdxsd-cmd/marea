@@ -368,6 +368,8 @@ class SquareApplication : Application(), ImageLoaderFactory {
     val youtubeBackend: dev.lelonio.square.backend.youtube.YouTubeBackend by lazy {
         // Songs already found for the videos in lists; see SongCounterparts.
         dev.lelonio.square.backend.youtube.SongCounterparts.init(filesDir)
+        // Marea: playlists y "Me gusta" propios, sin cuenta de Google.
+        dev.lelonio.square.backend.youtube.MareaLocalPlaylists.init(filesDir)
         dev.lelonio.square.backend.youtube.YouTubeBackend(youtubeAccount)
     }
 

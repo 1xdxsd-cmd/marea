@@ -1140,6 +1140,28 @@ fun SquareApp(
         )
     }
 
+    // Marea: el botón de descarga del reproductor (Premium) sabe qué suena y si ya está guardado.
+    val mareaSingles = downloadOwners[dev.lelonio.square.data.DownloadStore.SINGLES].orEmpty()
+    androidx.compose.runtime.SideEffect {
+        val uri = playback.mediaId
+        dev.lelonio.square.marea.MareaNowPlaying.download.value =
+            if (uri == null || playback.title.isBlank() || !viewModel.canKeep(uri)) null
+            else dev.lelonio.square.marea.MareaDownloadAction(
+                kept = uri in mareaSingles || uri in downloadedFiles,
+                toggle = {
+                    viewModel.toggleTrackDownload(
+                        CatalogTrack(
+                            uri = uri,
+                            name = playback.title,
+                            artist = playback.artist,
+                            durationMs = playback.durationMs,
+                            artworkUrl = playback.artworkUrl,
+                        ),
+                    )
+                },
+            )
+    }
+
     var canvas by remember { mutableStateOf<CanvasClip?>(null) }
 
     // Fetched per track, like the lyrics. Most tracks have none, so a null is an

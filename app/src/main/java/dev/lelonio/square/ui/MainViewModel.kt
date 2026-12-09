@@ -4061,7 +4061,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            if (syncResult.isSuccess && container.downloadSettings.downloadLikedSongs.value) {
+            if (syncResult.isSuccess && container.downloadSettings.downloadLikedSongs.value &&
+                dev.lelonio.square.marea.MareaAccess.get(getApplication<Application>()).state.value
+                    .let { it as? dev.lelonio.square.marea.AccessState.SignedIn }?.hasAccess == true
+            ) {
                 if (nowLiked) {
                     // Nothing to fetch it with while the official SDK plays.
                     if (!dev.lelonio.square.playback.websdk.WebSdkRecovery.inUse.value) {
@@ -4264,6 +4267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 inFlight.forEach { runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(it) } }
                 sweepOrphans()
             } else {
+                if (!mareaCanDownload()) return@launch
                 // The page's own cover, kept like the songs are. It is one
                 // picture against a playlist's worth of audio, and without it
                 // the library offline is a wall of drawn tiles.
@@ -4365,6 +4369,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(track.uri) }
                 sweepOrphans()
             } else {
+                if (!mareaCanDownload()) return@launch
                 container.downloads.addSingle(track)
                 startRequestedDownloads()
             }
@@ -5413,6 +5418,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Whether the active source's pages and songs can be kept on the phone. */
+    /**
+     * Marea: descargar es de Premium. Sin plan activo se avisa y no se descarga (quitar una
+     * descarga sí se puede siempre).
+     */
+    private fun mareaCanDownload(): Boolean {
+        val app = getApplication<Application>()
+        val premium = dev.lelonio.square.marea.MareaAccess.get(app).state.value
+            .let { it as? dev.lelonio.square.marea.AccessState.SignedIn }?.hasAccess == true
+        if (!premium) {
+            android.widget.Toast.makeText(
+                app,
+                "Descargar es de Premium. Activa tu código en Ajustes.",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+        return premium
+    }
+
     fun canKeep(uri: String?): Boolean {
         val it = uri ?: return false
         val backend = container.activeBackend
