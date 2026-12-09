@@ -335,7 +335,39 @@ fun MareaAccountCard(context: Context, modifier: Modifier = Modifier) {
             )
         }
         message?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(12.dp))
+        // Renovar o contratar: abre WhatsApp con un mensaje ya escrito.
+        Text(
+            "¿Quieres renovar o contratar?",
+            color = Color.White.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        QuietButton(
+            text = "Escríbenos por WhatsApp",
+            onClick = {
+                val plan = when {
+                    sub?.active == true -> "plan ${sub.planLabel} activo"
+                    sub?.expired == true -> "plan ${sub.planLabel} vencido"
+                    else -> "plan Gratis"
+                }
+                val text = "Hola, quiero ${if (sub?.active == true) "renovar" else "contratar"} Marea Premium. " +
+                    "Mi cuenta: ${signedIn.name} (${signedIn.email}), $plan."
+                val uri = android.net.Uri.parse(
+                    "https://wa.me/$MAREA_WHATSAPP?text=" + android.net.Uri.encode(text),
+                )
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { message = "No se pudo abrir WhatsApp." }
+            }
+        )
         Spacer(Modifier.height(10.dp))
         QuietButton(text = "Cerrar sesión", onClick = { scope.launch { access.logout() } })
     }
 }
+
+/** WhatsApp de Anthony para renovar o contratar Premium. */
+private const val MAREA_WHATSAPP = "5213344800814"
