@@ -105,6 +105,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Marea: al cerrar sesión se detiene la música y se vacía la cola (como la Marea anterior).
+        lifecycleScope.launch {
+            var wasSignedIn = false
+            dev.lelonio.square.marea.MareaAccess.get(this@MainActivity).state.collect { st ->
+                if (st is dev.lelonio.square.marea.AccessState.SignedIn) wasSignedIn = true
+                if (st is dev.lelonio.square.marea.AccessState.SignedOut && wasSignedIn) {
+                    wasSignedIn = false
+                    controller?.run {
+                        pause()
+                        stop()
+                        clearMediaItems()
+                    }
+                }
+            }
+        }
+
         setContent {
             dev.lelonio.square.ui.theme.ChosenTheme {
                 // Marea: primero tu cuenta (inicio de sesión, plan y código); luego la app.
