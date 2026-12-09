@@ -129,6 +129,7 @@ import dev.lelonio.square.ui.theme.softShadow
 import com.adamglin.phosphoricons.regular.MonitorPlay
 import com.adamglin.phosphoricons.fill.ArrowCircleDown
 import com.adamglin.phosphoricons.regular.DownloadSimple
+import com.adamglin.phosphoricons.regular.SpeakerHigh
 import com.adamglin.phosphoricons.regular.Gauge
 import com.adamglin.phosphoricons.regular.MusicNotes
 import com.adamglin.PhosphorIcons
@@ -2544,6 +2545,19 @@ private fun TopBar(
                     }
                 }
             }
+        }
+        // Marea: volumen extra (+3/+6/+9 dB), como en la Marea anterior.
+        run {
+            val boostDb by dev.lelonio.square.marea.MareaVolumeBoost.boostDb.collectAsStateWithLifecycle()
+            var showBoost by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            GlassButton(backdrop, onClick = { showBoost = true }) {
+                Icon(
+                    PhosphorIcons.Regular.SpeakerHigh,
+                    contentDescription = "Subir volumen",
+                    tint = panelTint(boostDb > 0),
+                )
+            }
+            if (showBoost) dev.lelonio.square.marea.MareaVolumeBoostDialog(onDismiss = { showBoost = false })
         }
         if (MAREA_SHOW_VIDEO && onWatchVideo != null) {
             GlassButton(backdrop, onClick = onWatchVideo) {

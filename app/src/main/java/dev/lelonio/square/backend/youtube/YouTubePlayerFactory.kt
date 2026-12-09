@@ -42,6 +42,8 @@ object YouTubePlayerFactory {
 
         // One speaker for both players; see PcmMixer.
         val mixer = PcmMixer()
+        // Marea: volumen extra sobre la única salida de audio (ver MareaVolumeBoost).
+        dev.lelonio.square.marea.MareaVolumeBoost.attach(host.context, mixer.audioSessionId)
         val mainSlot = MixerSlot()
         val tailSlot = MixerSlot(follows = mainSlot, initialFade = 0f).apply { held = true }
 

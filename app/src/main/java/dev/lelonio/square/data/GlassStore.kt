@@ -225,7 +225,34 @@ class GlassStore(private val context: Context) {
      * Read in full on every change rather than patched, because the profile can
      * change underneath and a patched copy would carry the old one's numbers.
      */
-    private fun read(): GlassEffectConfig {
+    private fun read(): GlassEffectConfig = MAREA_GLASS
+
+    /**
+     * Marea: el cristal fijo, tal como lo dejó Anthony en su teléfono (perfil Calidad
+     * con sus ajustes). No se puede modificar desde la app. En Android 10-11, donde no
+     * hay desenfoque, GlassEffect cae solo a la película tintada con estos mismos colores.
+     */
+    private val MAREA_GLASS: GlassEffectConfig get() = GlassProfile.Quality.config().copy(
+        vibrancy = 2f,
+        blurRadius = 2f,
+        lensHeight = 16f / dev.lelonio.square.ui.glass.LENS_MAX_DP,
+        lensAmount = 36f / dev.lelonio.square.ui.glass.LENS_MAX_DP,
+        surfaceOpacity = 0.22f,
+        highlightOpacity = 1f,
+        chromaticAberration = true,
+        depthEffect = true,
+        ios27 = false,
+        playerEnabled = true,
+        miniPlayerEnabled = true,
+        navBarEnabled = true,
+        puckColor = androidx.compose.ui.graphics.Color.White,
+        puckOpacity = 0.11f,
+        tintHue = 220f,
+        tintStrength = 1f,
+    )
+
+    @Suppress("unused")
+    private fun readStored(): GlassEffectConfig {
         val base = _profile.value.config()
         return base.copy(
             vibrancy = prefs.getFloat(KEY_VIBRANCY, base.vibrancy),

@@ -1077,7 +1077,7 @@ private fun SettingsIndex(
         // it is an offer rather than a setting — asking louder than that would
         // be asking on a screen somebody opened to change something.
         val uriHandler = LocalUriHandler.current
-        val pages = SettingsPage.entries.filter { it != SettingsPage.Account }
+        val pages = SettingsPage.entries.filter { it != SettingsPage.Account && it != SettingsPage.Glass }
         val rows = pages.chunked(2)
         // Marea: sin la tarjeta de donaciones de Square; solo las secciones, de dos en dos.
         rows.forEach { pair ->
