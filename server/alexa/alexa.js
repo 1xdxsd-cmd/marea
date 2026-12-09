@@ -1,0 +1,361 @@
+// Skill de Alexa para Marea (sin dependencias npm).
+//
+// Alexa manda cada petición por POST a  /alexa  (HTTPS obligatorio). Este módulo:
+//   - busca en YouTube Music (InnerTube WEB_REMIX) lo que pides por voz,
+//   - arma una cola: la canción + la radio oficial de YouTube Music (RDAMVM<id>),
+//   - le pasa a la Echo la URL  /alexa/audio?v=<id>  (MP3 convertido con ffmpeg desde /audio,
+//     que ya resuelve el audio con el camino rápido o yt-dlp) o, sin ffmpeg, /audio directo.
+//
+// Variables (en marea.env):
+//   ALEXA_SKILL_ID    id de tu skill (amzn1.ask.skill....). Si está, se rechazan las demás.
+//   ALEXA_PUBLIC_URL  https://tu-dominio (opcional; por defecto se usa el Host de la petición).
+//   ALEXA_VERIFY=0    apaga la verificación de firma de Amazon (solo para pruebas locales).
+//   FFMPEG_PATH       ruta de ffmpeg (si no, busca marea/bin/ffmpeg y luego el PATH).
+//   CLOUDFLARED_TOKEN / ALEXA_TUNNEL=quick  HTTPS con Cloudflare Tunnel (ver abajo).
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const https = require("https");
+const http = require("http");
+const tls = require("tls");
+const crypto = require("crypto");
+const { spawn, spawnSync } = require("child_process");
+
+module.exports = function createAlexa(opts) {
+  const { postJSON, port, dataDir } = opts;
+  const SKILL_ID = (process.env.ALEXA_SKILL_ID || "").trim();
+  const PUBLIC_URL = (process.env.ALEXA_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  const VERIFY = process.env.ALEXA_VERIFY !== "0";
+  const ffLocal = path.join(__dirname, "bin", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
+  try { if (process.platform !== "win32" && fs.existsSync(ffLocal)) fs.chmodSync(ffLocal, 0o755); } catch (e) {}
+  const FFMPEG = process.env.FFMPEG_PATH || (fs.existsSync(ffLocal) ? ffLocal : "ffmpeg");
+  const HAS_FFMPEG = (() => { try { return spawnSync(FFMPEG, ["-version"], { windowsHide: true }).status === 0; } catch (e) { return false; } })();
+
+  /* ---------- estado por usuario (cola) ---------- */
+  const stateFile = path.join(dataDir, "alexa.json");
+  let users = {};
+  try { users = JSON.parse(fs.readFileSync(stateFile, "utf8")) || {}; } catch (e) {}
+  let saveTimer = null;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try { fs.writeFileSync(stateFile, JSON.stringify(users)); } catch (e) {} }, 500);
+  }
+  function userOf(body) {
+    const id = (((body.context || {}).System || {}).user || {}).userId || ((body.session || {}).user || {}).userId || "anon";
+    const key = crypto.createHash("sha1").update(id).digest("hex").slice(0, 16);
+    if (!users[key]) users[key] = { gen: 0, items: [], i: 0, offset: 0 };
+    return users[key];
+  }
+
+  /* ---------- YouTube Music ---------- */
+  const YTM_CTX = { client: { clientName: "WEB_REMIX", clientVersion: "1.20241127.01.00", hl: "es", gl: "MX" } };
+  const YTM_HEADERS = { Origin: "https://music.youtube.com", Referer: "https://music.youtube.com/", "User-Agent": "Mozilla/5.0" };
+  const SONGS_FILTER = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
+  function walk(o, key, out) {
+    if (!o || typeof o !== "object") return out;
+    if (Array.isArray(o)) { for (const x of o) walk(x, key, out); return out; }
+    for (const k of Object.keys(o)) { if (k === key) out.push(o[k]); else walk(o[k], key, out); }
+    return out;
+  }
+  const runsText = (t) => ((t && t.runs) || []).map((r) => r.text).join("");
+  async function ytmPost(endpoint, body) {
+    return postJSON("https://music.youtube.com/youtubei/v1/" + endpoint + "?prettyPrint=false", YTM_HEADERS, Object.assign({ context: YTM_CTX }, body), 10000);
+  }
+  async function searchSongs(q) {
+    const j = await ytmPost("search", { query: q, params: SONGS_FILTER });
+    const out = [];
+    for (const it of walk(j, "musicResponsiveListItemRenderer", [])) {
+      const id = (it.playlistItemData && it.playlistItemData.videoId) || (walk(it, "videoId", [])[0]);
+      const cols = (it.flexColumns || []).map((c) => runsText((c.musicResponsiveListItemFlexColumnRenderer || {}).text));
+      if (!id || !cols[0]) continue;
+      const byline = ((it.flexColumns[1] || {}).musicResponsiveListItemFlexColumnRenderer || {}).text;
+      const artist = byline && byline.runs ? (byline.runs[0] || {}).text : "";
+      out.push({ id, t: cols[0], a: artist || "" });
+    }
+    return out;
+  }
+  async function radio(videoId) {
+    const j = await ytmPost("next", { videoId, playlistId: "RDAMVM" + videoId, isAudioOnly: true });
+    const out = [];
+    for (const v of walk(j, "playlistPanelVideoRenderer", [])) {
+      if (!v.videoId) continue;
+      out.push({ id: v.videoId, t: runsText(v.title), a: ((v.shortBylineText || v.longBylineText || {}).runs || [{}])[0].text || "" });
+    }
+    return out;
+  }
+  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  function dedupe(list) {
+    const seen = new Set();
+    return list.filter((x) => { const k = x.id; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+
+  /* ---------- respuestas ---------- */
+  const say = (text) => ({ type: "SSML", ssml: "<speak>" + String(text).replace(/[<>&]/g, " ") + "</speak>" });
+  const reply = (response) => ({ version: "1.0", response: Object.assign({ shouldEndSession: true }, response) });
+  const empty = () => ({ version: "1.0", response: {} });
+  function baseUrl(req) { return PUBLIC_URL || "https://" + (req.headers["x-forwarded-host"] || req.headers.host); }
+  function playDirective(req, u, behavior, prevToken) {
+    const it = u.items[u.i];
+    const stream = {
+      url: baseUrl(req) + (HAS_FFMPEG ? "/alexa/audio?v=" : "/audio?v=") + encodeURIComponent(it.id) + (HAS_FFMPEG && u.offset ? "&t=" + Math.floor(u.offset / 1000) : ""),
+      token: u.gen + "|" + u.i + "|" + it.id,
+      // Con ffmpeg el salto se hace al convertir (&t=), así que Alexa empieza en 0.
+      offsetInMilliseconds: HAS_FFMPEG ? 0 : (u.offset || 0),
+    };
+    if (behavior === "ENQUEUE") stream.expectedPreviousToken = prevToken;
+    return {
+      type: "AudioPlayer.Play", playBehavior: behavior,
+      audioItem: { stream, metadata: { title: it.t, subtitle: it.a, art: { sources: [{ url: "https://i.ytimg.com/vi/" + it.id + "/hqdefault.jpg" }] } } },
+    };
+  }
+  const stopDirective = () => ({ type: "AudioPlayer.Stop" });
+  function parseToken(tok) { const p = String(tok || "").split("|"); return { gen: +p[0], i: +p[1], id: p[2] }; }
+
+  async function extendIfNeeded(u) {
+    if (u.items.length - u.i > 3 || u.extending) return;
+    u.extending = true;
+    try {
+      const last = u.items[u.items.length - 1];
+      const more = await radio(last.id);
+      u.items = dedupe(u.items.concat(more)).slice(-200);
+    } catch (e) { console.error("[alexa] no pude extender la cola: " + e.message); }
+    u.extending = false;
+  }
+  function startQueue(u, items) {
+    u.gen = (u.gen || 0) + 1; u.items = items; u.i = 0; u.offset = 0; save();
+  }
+
+  /* ---------- intents ---------- */
+  function slot(body, name) {
+    const s = (((body.request || {}).intent || {}).slots || {})[name];
+    return s && s.value ? String(s.value).trim() : "";
+  }
+  async function playQuery(req, body, q) {
+    const u = userOf(body);
+    if (!q) return reply({ outputSpeech: say("¿Qué quieres escuchar?"), reprompt: { outputSpeech: say("Dime una canción o un artista.") }, shouldEndSession: false });
+    const found = await searchSongs(q);
+    if (!found.length) return reply({ outputSpeech: say("No encontré " + q + " en Marea.") });
+    let rest = [];
+    try { rest = await radio(found[0].id); } catch (e) {}
+    startQueue(u, dedupe([found[0]].concat(rest)));
+    return reply({ outputSpeech: say("Poniendo " + found[0].t + (found[0].a ? ", de " + found[0].a : "") + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+  }
+  async function playArtist(req, body, name) {
+    const u = userOf(body);
+    if (!name) return reply({ outputSpeech: say("¿De qué artista pongo la radio?"), shouldEndSession: false });
+    const found = await searchSongs(name);
+    if (!found.length) return reply({ outputSpeech: say("No encontré a " + name + ".") });
+    const n = norm(name);
+    let own = found.filter((x) => norm(x.a).includes(n) || n.includes(norm(x.a)));
+    if (!own.length) own = found.slice(0, 1);
+    own = own.slice(0, 8).sort(() => Math.random() - 0.5);
+    let rest = [];
+    try { rest = await radio(own[0].id); } catch (e) {}
+    startQueue(u, dedupe(own.concat(rest)));
+    return reply({ outputSpeech: say("Poniendo la radio de " + (own[0].a || name) + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+  }
+  async function move(req, body, delta, speak) {
+    const u = userOf(body);
+    if (!u.items.length) return reply({ outputSpeech: say("No hay nada en la cola. Pídeme una canción.") });
+    if (delta > 0) await extendIfNeeded(u);
+    const ni = u.i + delta;
+    if (ni < 0) { u.offset = 0; }
+    else if (ni >= u.items.length) return reply({ outputSpeech: say("Ya no hay más canciones en la cola.") });
+    else { u.i = ni; u.offset = 0; }
+    save();
+    const r = { directives: [playDirective(req, u, "REPLACE_ALL")] };
+    return speak ? reply(r) : { version: "1.0", response: r };
+  }
+
+  async function handleIntent(req, body) {
+    const name = body.request.intent.name;
+    const u = userOf(body);
+    switch (name) {
+      case "PlayIntent": return playQuery(req, body, slot(body, "query"));
+      case "ArtistRadioIntent": return playArtist(req, body, slot(body, "artist"));
+      case "NowPlayingIntent": {
+        const it = u.items[u.i];
+        return reply({ outputSpeech: say(it ? "Está sonando " + it.t + (it.a ? ", de " + it.a : "") + "." : "No está sonando nada.") });
+      }
+      case "AMAZON.PauseIntent": case "AMAZON.StopIntent": case "AMAZON.CancelIntent":
+        return reply({ directives: [stopDirective()] });
+      case "AMAZON.ResumeIntent":
+        if (!u.items.length) return reply({ outputSpeech: say("No hay nada que reanudar. Pídeme una canción.") });
+        return reply({ directives: [playDirective(req, u, "REPLACE_ALL")] });
+      case "AMAZON.NextIntent": return move(req, body, 1, true);
+      case "AMAZON.PreviousIntent": return move(req, body, -1, true);
+      case "AMAZON.StartOverIntent": u.offset = 0; return move(req, body, 0, true);
+      case "AMAZON.HelpIntent":
+        return reply({ outputSpeech: say("Puedes decir: pon Bad Bunny, pon la radio de Karol G, siguiente, pausa, o qué canción es. ¿Qué quieres escuchar?"), shouldEndSession: false });
+      case "AMAZON.LoopOnIntent": case "AMAZON.LoopOffIntent": case "AMAZON.ShuffleOnIntent": case "AMAZON.ShuffleOffIntent": case "AMAZON.RepeatIntent":
+        return reply({ outputSpeech: say("Eso todavía no lo puedo hacer en Marea.") });
+      case "AMAZON.FallbackIntent": default:
+        return reply({ outputSpeech: say("No te entendí. Di, por ejemplo: pon Bad Bunny."), shouldEndSession: false });
+    }
+  }
+
+  async function handleAudioEvent(req, body) {
+    const r = body.request, type = r.type.split(".")[1];
+    const u = userOf(body);
+    const tok = parseToken(r.token);
+    const fresh = tok.gen === u.gen;
+    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; save(); return empty(); }
+    if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = r.offsetInMilliseconds || 0; save(); return empty(); }
+    if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
+      await extendIfNeeded(u);
+      if (u.i + 1 >= u.items.length) return empty();
+      const cur = r.token;
+      u.i += 1; u.offset = 0;
+      const d = playDirective(req, u, "ENQUEUE", cur);
+      u.i -= 1; // se confirma en PlaybackStarted
+      return { version: "1.0", response: { directives: [d] } };
+    }
+    if (type === "PlaybackFailed") {
+      console.error("[alexa] falló " + tok.id + ": " + JSON.stringify(r.error || {}));
+      if (fresh && tok.i + 1 < u.items.length) { u.i = tok.i + 1; u.offset = 0; save(); return { version: "1.0", response: { directives: [playDirective(req, u, "REPLACE_ALL")] } }; }
+    }
+    return empty();
+  }
+
+  async function handleController(req, body) {
+    const t = body.request.type.split(".")[1];
+    if (t === "NextCommandIssued") return move(req, body, 1, false);
+    if (t === "PreviousCommandIssued") return move(req, body, -1, false);
+    if (t === "PauseCommandIssued") return { version: "1.0", response: { directives: [stopDirective()] } };
+    if (t === "PlayCommandIssued") { const u = userOf(body); if (u.items.length) return { version: "1.0", response: { directives: [playDirective(req, u, "REPLACE_ALL")] } }; }
+    return empty();
+  }
+
+  async function dispatch(req, body) {
+    const t = body.request.type;
+    if (t === "LaunchRequest") return reply({ outputSpeech: say("Bienvenido a Marea. ¿Qué quieres escuchar?"), reprompt: { outputSpeech: say("Dime una canción o un artista.") }, shouldEndSession: false });
+    if (t === "IntentRequest") return handleIntent(req, body);
+    if (t.startsWith("AudioPlayer.")) return handleAudioEvent(req, body);
+    if (t.startsWith("PlaybackController.")) return handleController(req, body);
+    return empty(); // SessionEndedRequest, System.ExceptionEncountered…
+  }
+
+  /* ---------- verificación de que la petición viene de Amazon ---------- */
+  const certCache = new Map();
+  function getText(url) {
+    return new Promise((resolve, reject) => {
+      https.get(url, { timeout: 5000 }, (r) => {
+        if (r.statusCode !== 200) { r.resume(); return reject(new Error("HTTP " + r.statusCode)); }
+        let s = ""; r.setEncoding("utf8"); r.on("data", (d) => (s += d)); r.on("end", () => resolve(s));
+      }).on("error", reject).on("timeout", function () { this.destroy(new Error("timeout")); });
+    });
+  }
+  const ROOTS = tls.rootCertificates.map((p) => { try { return new crypto.X509Certificate(p); } catch (e) { return null; } }).filter(Boolean);
+  async function verifyAmazon(req, raw) {
+    const certUrl = req.headers["signaturecertchainurl"], sig = req.headers["signature-256"];
+    if (!certUrl || !sig) throw new Error("faltan cabeceras de firma");
+    const cu = new URL(certUrl);
+    if (cu.protocol !== "https:" || cu.hostname.toLowerCase() !== "s3.amazonaws.com" || !path.posix.normalize(cu.pathname).startsWith("/echo.api/") || (cu.port && cu.port !== "443")) throw new Error("URL de certificado no válida");
+    let leaf = certCache.get(certUrl);
+    if (!leaf || Date.now() > new Date(leaf.validTo).getTime()) {
+      const pem = await getText(certUrl);
+      const certs = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map((p) => new crypto.X509Certificate(p));
+      leaf = certs[0];
+      const now = Date.now();
+      if (now < new Date(leaf.validFrom).getTime() || now > new Date(leaf.validTo).getTime()) throw new Error("certificado vencido");
+      if (!/DNS:echo-api\.amazon\.com(,|$)/.test(leaf.subjectAltName || "")) throw new Error("certificado sin echo-api.amazon.com");
+      for (let k = 0; k < certs.length - 1; k++) if (!certs[k].verify(certs[k + 1].publicKey)) throw new Error("cadena rota");
+      // La cadena de Amazon trae raíces con firma cruzada: basta que un eslabón llegue a una raíz confiable.
+      const anchored = certs.some((c) => ROOTS.some((rt) => rt.fingerprint256 === c.fingerprint256 || (c.checkIssued(rt) && c.verify(rt.publicKey))));
+      if (!anchored) throw new Error("raíz no confiable");
+      certCache.set(certUrl, leaf);
+    }
+    if (!crypto.verify("sha256", raw, leaf.publicKey, Buffer.from(sig, "base64"))) throw new Error("firma no válida");
+  }
+
+  /* ---------- HTTP ---------- */
+  function readRaw(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = []; let n = 0;
+      req.on("data", (d) => { n += d.length; if (n > 128 * 1024) { reject(new Error("demasiado grande")); req.destroy(); } else chunks.push(d); });
+      req.on("end", () => resolve(Buffer.concat(chunks))); req.on("error", reject);
+    });
+  }
+  function send(res, code, obj) {
+    const s = JSON.stringify(obj);
+    res.writeHead(code, { "Content-Type": "application/json;charset=UTF-8", "Content-Length": Buffer.byteLength(s) });
+    res.end(s);
+  }
+  async function handleRequest(req, res) {
+    if (req.method !== "POST") return send(res, 405, { error: "usa POST" });
+    let body;
+    try {
+      const raw = await readRaw(req);
+      if (VERIFY) await verifyAmazon(req, raw);
+      body = JSON.parse(raw.toString("utf8"));
+      const ts = Date.parse((body.request || {}).timestamp);
+      if (VERIFY && !(Math.abs(Date.now() - ts) <= 150000)) throw new Error("petición vieja");
+      const appId = (((body.context || {}).System || {}).application || {}).applicationId || (((body.session || {}).application || {}).applicationId);
+      if (SKILL_ID && appId !== SKILL_ID) throw new Error("skill desconocida");
+    } catch (e) {
+      console.error("[alexa] rechazada: " + e.message);
+      return send(res, 400, { error: "petición no válida" });
+    }
+    try {
+      send(res, 200, await dispatch(req, body));
+    } catch (e) {
+      console.error("[alexa] error en " + (body.request || {}).type + ": " + (e.stack || e));
+      const t = (body.request || {}).type || "";
+      send(res, 200, t === "IntentRequest" || t === "LaunchRequest" ? reply({ outputSpeech: say("Marea tuvo un problema. Intenta otra vez.") }) : empty());
+    }
+  }
+
+  // MP3 al vuelo: ffmpeg lee el m4a de nuestro propio /audio (camino rápido o caché de yt-dlp).
+  function handleAudio(req, res, u) {
+    const v = (u.searchParams.get("v") || "").trim();
+    const t = Math.max(0, parseInt(u.searchParams.get("t") || "0", 10) || 0);
+    if (!/^[\w-]{6,20}$/.test(v)) { res.writeHead(400); return res.end(); }
+    if (!HAS_FFMPEG) { res.writeHead(302, { Location: "/audio?v=" + v }); return res.end(); }
+    const src = "http://127.0.0.1:" + port + "/audio?v=" + encodeURIComponent(v);
+    const args = ["-hide_banner", "-loglevel", "error"].concat(["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "10"], t ? ["-ss", String(t)] : [], ["-i", src, "-vn", "-ac", "2", "-ar", "44100", "-b:a", "160k", "-f", "mp3", "pipe:1"]);
+    const ff = spawn(FFMPEG, args, { windowsHide: true });
+    res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "Accept-Ranges": "none" });
+    if (req.method === "HEAD") { ff.kill("SIGKILL"); return res.end(); }
+    ff.stdout.pipe(res);
+    let err = "";
+    ff.stderr.on("data", (d) => (err += d).length > 2000 && (err = err.slice(-2000)));
+    ff.on("close", (code) => { if (code && code !== 255) console.error("[alexa] ffmpeg " + v + " salió con " + code + ": " + err.trim().split("\n").pop()); res.end(); });
+    req.on("close", () => { try { ff.kill("SIGKILL"); } catch (e) {} });
+  }
+
+  /* ---------- HTTPS con Cloudflare Tunnel (opcional) ----------
+     CLOUDFLARED_TOKEN=<token>  → túnel fijo con tu dominio (recomendado).
+     ALEXA_TUNNEL=quick         → túnel de prueba *.trycloudflare.com (la URL cambia al reiniciar).
+     El binario va en marea/bin/cloudflared (o en el PATH, o CLOUDFLARED_PATH). */
+  (function startTunnel() {
+    const token = (process.env.CLOUDFLARED_TOKEN || "").trim();
+    const quick = process.env.ALEXA_TUNNEL === "quick";
+    if (!token && !quick) return;
+    const local = path.join(__dirname, "bin", process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+    const bin = process.env.CLOUDFLARED_PATH || (fs.existsSync(local) ? local : "cloudflared");
+    try { if (process.platform !== "win32" && fs.existsSync(local)) fs.chmodSync(local, 0o755); } catch (e) {}
+    const args = token ? ["tunnel", "--no-autoupdate", "run", "--token", token] : ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:" + port];
+    let tries = 0;
+    (function launch() {
+      let child;
+      try { child = spawn(bin, args, { windowsHide: true }); } catch (e) { return console.error("[tunel] no se pudo iniciar cloudflared: " + e.message); }
+      child.on("error", (e) => console.error("[tunel] cloudflared no encontrado (" + e.message + "): súbelo a marea/bin/cloudflared"));
+      let shown = false;
+      child.stderr.on("data", (d) => {
+        const txt = String(d);
+        const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(txt);
+        if (m && !shown) { shown = true; console.log("[tunel] URL pública: " + m[0] + "   → endpoint de la skill: " + m[0] + "/alexa"); }
+        if (/Registered tunnel connection/.test(txt) && !shown) { shown = true; console.log("[tunel] conectado a Cloudflare"); }
+      });
+      child.on("exit", (code) => {
+        if (++tries > 20) return console.error("[tunel] cloudflared se cerró demasiadas veces; me rindo");
+        console.error("[tunel] cloudflared salió (" + code + "); reinicio en 10 s");
+        setTimeout(launch, 10000);
+      });
+      process.on("exit", () => { try { child.kill(); } catch (e) {} });
+    })();
+  })();
+
+  console.log("alexa: /alexa listo" + (SKILL_ID ? " (skill " + SKILL_ID.slice(-8) + ")" : " (sin ALEXA_SKILL_ID: acepta cualquier skill)") + (VERIFY ? "" : " [firma SIN verificar]") + (HAS_FFMPEG ? ", audio MP3 con ffmpeg" : ", sin ffmpeg: se manda el m4a"));
+  return { handleRequest, handleAudio, _searchSongs: searchSongs, _radio: radio };
+};

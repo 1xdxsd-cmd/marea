@@ -9,6 +9,10 @@ const { run, tokenize } = require('./cli');
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // detrás de nginx/Caddy
+// Skill de Alexa: el motor de audio corre aparte (alexa/audio-server.js en 127.0.0.1) y aquí
+// solo se reenvía. Va antes de express.json() porque Amazon firma el cuerpo tal cual llega.
+const alexaEngine = require('./alexa/engine');
+app.use(alexaEngine.proxy);
 // El respaldo en la nube puede pesar más (historial y playlists); el resto, poco.
 const smallJson = express.json({ limit: '8kb' });
 const backupJson = express.json({ limit: '4mb' });
@@ -566,6 +570,7 @@ if (!require('fs').existsSync(path.join(adminDir, 'index.html'))) {
   console.error(`AVISO: falta ${path.join(adminDir, 'index.html')}. Sube la carpeta public/ completa junto a server.js.`);
 }
 app.listen(port, host, () => {
+  alexaEngine.start();
   console.log(`Servidor de acceso de Marea en http://${host}:${port}`);
   console.log(`Web de administración: /admin`);
   const code = ensureSetupCode();

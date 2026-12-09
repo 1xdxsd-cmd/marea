@@ -1,0 +1,130 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "marea",
+      "intents": [
+        {
+          "name": "PlayIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pon {query}",
+            "ponme {query}",
+            "ponga {query}",
+            "que ponga {query}",
+            "reproduce {query}",
+            "reproduzca {query}",
+            "que reproduzca {query}",
+            "toca {query}",
+            "toque {query}",
+            "que toque {query}",
+            "quiero escuchar {query}",
+            "pon la canción {query}",
+            "busca {query}",
+            "que busque {query}"
+          ]
+        },
+        {
+          "name": "ArtistRadioIntent",
+          "slots": [
+            {
+              "name": "artist",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pon la radio de {artist}",
+            "ponga la radio de {artist}",
+            "que ponga la radio de {artist}",
+            "radio de {artist}",
+            "la radio de {artist}",
+            "pon música de {artist}",
+            "ponga música de {artist}",
+            "que ponga música de {artist}",
+            "pon canciones de {artist}",
+            "quiero escuchar música de {artist}",
+            "quiero escuchar canciones de {artist}"
+          ]
+        },
+        {
+          "name": "NowPlayingIntent",
+          "slots": [],
+          "samples": [
+            "qué canción es",
+            "qué canción es esta",
+            "qué está sonando",
+            "qué suena",
+            "cómo se llama esta canción",
+            "quién canta esto",
+            "qué es esto"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PauseIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ResumeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PreviousIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StartOverIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.RepeatIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        }
+      ],
+      "types": []
+    }
+  }
+}

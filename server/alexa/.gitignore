@@ -1,0 +1,9 @@
+bin/
+bgutil/
+audio-cache/
+yt-tmp/
+data/
+.ytcache/
+.denocache/
+marea.env
+cookies.txt
