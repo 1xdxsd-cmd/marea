@@ -212,9 +212,9 @@ private fun LightStatusIcons() {
     }
 }
 
-private val Ground = Color(0xFF07080D)
-private val Deep = Color(0xFF06301A)
-private val Glow = Color(0xFF39D97A)
+private val Ground = Color(0xFF08121B) // Marea: azul marino
+private val Deep = Color(0xFF07294A) // Marea: azul profundo
+private val Glow = Color(0xFF1E90F0) // Marea: azul
 
 /**
  * The ground: black where the words are, deepening to the green of the app's

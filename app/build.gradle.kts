@@ -327,7 +327,10 @@ val fetchBungee by tasks.registering {
             target.deleteRecursively()
             target.parentFile.mkdirs()
             val process = ProcessBuilder(
-                "git", "clone",
+                // Marea: el pffft de Bitbucket fue desactivado (403); Bungee usa ahora su copia en GitHub.
+                "git",
+                "-c", "url.https://github.com/bungee-audio-stretch/pffft.git.insteadOf=https://bitbucket.org/jpommier/pffft.git",
+                "clone",
                 "--depth", "1",
                 "--branch", tag,
                 "--recurse-submodules", "--shallow-submodules",

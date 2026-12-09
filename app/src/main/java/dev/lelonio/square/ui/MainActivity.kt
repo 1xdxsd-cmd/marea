@@ -107,14 +107,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             dev.lelonio.square.ui.theme.ChosenTheme {
-                SquareApp(
-                    player = controller,
-                    onPlay = ::play,
-                    onEnqueue = ::enqueue,
-                    onEnqueueAll = ::enqueueAll,
-                    openPlayer = openPlayer,
-                    link = link,
-                )
+                // Marea: primero tu cuenta (inicio de sesión, plan y código); luego la app.
+                dev.lelonio.square.marea.MareaGate(this@MainActivity) {
+                    SquareApp(
+                        player = controller,
+                        onPlay = ::play,
+                        onEnqueue = ::enqueue,
+                        onEnqueueAll = ::enqueueAll,
+                        openPlayer = openPlayer,
+                        link = link,
+                    )
+                }
             }
         }
     }
