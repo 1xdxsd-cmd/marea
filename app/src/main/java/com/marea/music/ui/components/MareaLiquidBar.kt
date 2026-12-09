@@ -1,5 +1,7 @@
 package com.marea.music.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -122,21 +124,26 @@ fun MareaLiquidBar(
                     }
                 }
                 // Plegada: el círculo de la pestaña actual (tocarlo vuelve a abrir la barra).
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = (readFold() * 2f - 1f).coerceIn(0f, 1f) }
-                        .frosted(CircleShape, tint = Glass.frostTint, fallback = Glass.fillStrong)
-                        .border(1.dp, Glass.border, CircleShape)
-                        .clickable { onSelect(selected) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        destinations[selected].icon,
-                        contentDescription = destinations[selected].label,
-                        tint = MareaCyan,
-                        modifier = Modifier.size(24.dp)
-                    )
+                // Solo existe mientras la barra está plegada: antes, transparente pero encima de
+                // todo, se quedaba con cada toque de las pestañas y ninguna respondía.
+                val foldedNow by remember { derivedStateOf { readFold() > 0.5f } }
+                if (foldedNow) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = (readFold() * 2f - 1f).coerceIn(0f, 1f) }
+                            .frosted(CircleShape, tint = Glass.frostTint, fallback = Glass.fillStrong)
+                            .border(1.dp, Glass.border, CircleShape)
+                            .clickable { onSelect(selected) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            destinations[selected].icon,
+                            contentDescription = destinations[selected].label,
+                            tint = MareaCyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         },

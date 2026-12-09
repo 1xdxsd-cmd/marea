@@ -299,6 +299,8 @@ class MainActivity : ComponentActivity() {
                     // Ánimos del Inicio: primero la lista para escoger.
                     val mood by viewModel.mood.collectAsState()
                     mood?.let { m ->
+                        // Dentro de LocalIsPremium: fuera de él las descargas salían con candado.
+                        CompositionLocalProvider(LocalIsPremium provides playbackState.isPremium) {
                         com.marea.music.ui.components.MoodSheet(
                             label = m.label,
                             loading = m.loading,
@@ -310,6 +312,7 @@ class MainActivity : ComponentActivity() {
                             onArtistClick = { name -> viewModel.closeMood(); viewModel.openArtistPage(name) },
                             onAddToPlaylist = { trackForPlaylist = it }
                         )
+                        }
                     }
                     needsInstallPermission?.let { update ->
                         androidx.compose.material3.AlertDialog(
