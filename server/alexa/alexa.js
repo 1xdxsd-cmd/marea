@@ -117,11 +117,12 @@ module.exports = function createAlexa(opts) {
   function baseUrl(req) { return PUBLIC_URL || "https://" + (req.headers["x-forwarded-host"] || req.headers.host); }
   function playDirective(req, u, behavior, prevToken) {
     const it = u.items[u.i];
+    warm(it.id);
+    if (u.items[u.i + 1]) warm(u.items[u.i + 1].id);
     const stream = {
-      url: baseUrl(req) + (HAS_FFMPEG ? "/alexa/audio?v=" : "/audio?v=") + encodeURIComponent(it.id) + (HAS_FFMPEG && u.offset ? "&t=" + Math.floor(u.offset / 1000) : ""),
+      url: baseUrl(req) + (HAS_FFMPEG ? "/alexa/audio?v=" : "/audio?v=") + encodeURIComponent(it.id),
       token: u.gen + "|" + u.i + "|" + it.id,
-      // Con ffmpeg el salto se hace al convertir (&t=), así que Alexa empieza en 0.
-      offsetInMilliseconds: HAS_FFMPEG ? 0 : (u.offset || 0),
+      offsetInMilliseconds: u.offset || 0,
     };
     if (behavior === "ENQUEUE") stream.expectedPreviousToken = prevToken;
     return {
@@ -222,7 +223,7 @@ module.exports = function createAlexa(opts) {
     const u = userOf(body);
     const tok = parseToken(r.token);
     const fresh = tok.gen === u.gen;
-    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; save(); return empty(); }
+    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; save(); return empty(); }
     if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = r.offsetInMilliseconds || 0; save(); return empty(); }
     if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
       await extendIfNeeded(u);
@@ -235,6 +236,8 @@ module.exports = function createAlexa(opts) {
     }
     if (type === "PlaybackFailed") {
       console.error("[alexa] falló " + tok.id + ": " + JSON.stringify(r.error || {}));
+      u.fails = (u.fails || 0) + 1;
+      if (u.fails >= 3) { console.error("[alexa] 3 fallos seguidos: me detengo"); u.fails = 0; save(); return empty(); }
       if (fresh && tok.i + 1 < u.items.length) { u.i = tok.i + 1; u.offset = 0; save(); return { version: "1.0", response: { directives: [playDirective(req, u, "REPLACE_ALL")] } }; }
     }
     return empty();
@@ -328,22 +331,80 @@ module.exports = function createAlexa(opts) {
     }
   }
 
-  // MP3 al vuelo: ffmpeg lee el m4a de nuestro propio /audio (camino rápido o caché de yt-dlp).
-  function handleAudio(req, res, u) {
+  // MP3 completo en disco, con tamaño y Range: las Echo rechazan el audio "en vivo" sin tamaño.
+  // ffmpeg lee el m4a de nuestro propio /audio (camino rápido o caché de yt-dlp) y lo convierte una vez.
+  const mp3Dir = path.join(dataDir, "alexa-mp3");
+  try { fs.mkdirSync(mp3Dir, { recursive: true }); } catch (e) {}
+  const building = new Map();
+  function pruneMp3() {
+    try {
+      const files = fs.readdirSync(mp3Dir).filter((n) => n.endsWith(".mp3")).map((n) => ({ n, t: fs.statSync(path.join(mp3Dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
+      for (const f of files.slice(80)) fs.unlinkSync(path.join(mp3Dir, f.n));
+    } catch (e) {}
+  }
+  function buildMp3(v) {
+    const file = path.join(mp3Dir, v + ".mp3");
+    if (fs.existsSync(file)) { try { const now = new Date(); fs.utimesSync(file, now, now); } catch (e) {} return Promise.resolve(file); }
+    if (building.has(v)) return building.get(v);
+    const p = new Promise((resolve, reject) => {
+      if (!HAS_FFMPEG) return reject(new Error("no hay ffmpeg"));
+      const tmp = path.join(mp3Dir, v + ".part");
+      const src = "http://127.0.0.1:" + port + "/audio?v=" + encodeURIComponent(v);
+      const args = ["-hide_banner", "-loglevel", "error", "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "10",
+        "-i", src, "-vn", "-ac", "2", "-ar", "44100", "-b:a", "160k", "-f", "mp3", "-y", tmp];
+      const t0 = Date.now();
+      const ff = spawn(FFMPEG, args, { windowsHide: true });
+      let err = "";
+      ff.stderr.on("data", (d) => { err += d; if (err.length > 2000) err = err.slice(-2000); });
+      const timer = setTimeout(() => { try { ff.kill("SIGKILL"); } catch (e) {} }, 240000);
+      ff.on("error", (e) => { clearTimeout(timer); reject(e); });
+      ff.on("close", (code) => {
+        clearTimeout(timer);
+        let size = 0; try { size = fs.statSync(tmp).size; } catch (e) {}
+        if (code === 0 && size > 20000) {
+          fs.renameSync(tmp, file); pruneMp3();
+          console.log("[alexa] mp3 " + v + " listo en " + ((Date.now() - t0) / 1000).toFixed(1) + "s (" + Math.round(size / 1024) + " KB)");
+          resolve(file);
+        } else {
+          try { fs.unlinkSync(tmp); } catch (e) {}
+          reject(new Error("ffmpeg salió con " + code + ": " + err.trim().split("\n").pop()));
+        }
+      });
+    });
+    building.set(v, p);
+    p.then(() => building.delete(v), () => building.delete(v));
+    return p;
+  }
+  function warm(v) { if (v) buildMp3(v).catch((e) => console.error("[alexa] no pude preparar " + v + ": " + e.message)); }
+
+  async function handleAudio(req, res, u) {
     const v = (u.searchParams.get("v") || "").trim();
-    const t = Math.max(0, parseInt(u.searchParams.get("t") || "0", 10) || 0);
     if (!/^[\w-]{6,20}$/.test(v)) { res.writeHead(400); return res.end(); }
+    const range = req.headers.range || "";
+    console.log("[alexa] audio " + v + " " + req.method + (range ? " " + range : "") + " ua=" + String(req.headers["user-agent"] || "-").slice(0, 60));
     if (!HAS_FFMPEG) { res.writeHead(302, { Location: "/audio?v=" + v }); return res.end(); }
-    const src = "http://127.0.0.1:" + port + "/audio?v=" + encodeURIComponent(v);
-    const args = ["-hide_banner", "-loglevel", "error"].concat(["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "4xx,5xx", "-reconnect_delay_max", "10"], t ? ["-ss", String(t)] : [], ["-i", src, "-vn", "-ac", "2", "-ar", "44100", "-b:a", "160k", "-f", "mp3", "pipe:1"]);
-    const ff = spawn(FFMPEG, args, { windowsHide: true });
-    res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "Accept-Ranges": "none" });
-    if (req.method === "HEAD") { ff.kill("SIGKILL"); return res.end(); }
-    ff.stdout.pipe(res);
-    let err = "";
-    ff.stderr.on("data", (d) => (err += d).length > 2000 && (err = err.slice(-2000)));
-    ff.on("close", (code) => { if (code && code !== 255) console.error("[alexa] ffmpeg " + v + " salió con " + code + ": " + err.trim().split("\n").pop()); res.end(); });
-    req.on("close", () => { try { ff.kill("SIGKILL"); } catch (e) {} });
+    let file;
+    try { file = await buildMp3(v); }
+    catch (e) {
+      console.error("[alexa] audio " + v + " falló: " + e.message);
+      if (!res.headersSent) { res.writeHead(502, { "Content-Type": "text/plain" }); res.end("sin audio"); }
+      return;
+    }
+    const size = fs.statSync(file).size;
+    const headers = { "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=3600" };
+    let start = 0, end = size - 1, status = 200;
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      if (m[1]) start = parseInt(m[1], 10);
+      else if (m[2]) { start = Math.max(0, size - parseInt(m[2], 10)); }
+      if (m[1] && m[2]) end = Math.min(size - 1, parseInt(m[2], 10));
+      if (start > end || start >= size) { res.writeHead(416, { "Content-Range": "bytes */" + size }); return res.end(); }
+      status = 206; headers["Content-Range"] = "bytes " + start + "-" + end + "/" + size;
+    }
+    headers["Content-Length"] = end - start + 1;
+    res.writeHead(status, headers);
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file, { start, end }).pipe(res);
   }
 
   /* ---------- HTTPS con Cloudflare Tunnel (opcional) ----------
