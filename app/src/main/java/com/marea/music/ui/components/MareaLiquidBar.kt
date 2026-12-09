@@ -75,6 +75,17 @@ fun MareaLiquidBar(
         hasStandalone = false,
         capsule = { readFold ->
             Box(modifier = Modifier.fillMaxSize()) {
+                // Sin vidrio líquido la cápsula de Square es transparente (no hay fondo copiado):
+                // debajo va una cápsula azul sólida para que la lista no se lea a través.
+                if (!com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = (1f - readFold() * 2f).coerceIn(0f, 1f) }
+                            .background(Glass.fillStrong, CircleShape)
+                            .border(1.dp, Glass.border, CircleShape)
+                    )
+                }
                 // Abierta: las pestañas de vidrio. Se desvanecen en la primera mitad del plegado.
                 LiquidBottomTabs(
                     selectedTabIndex = readSelected,
