@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     env:
       MAREA_ACCESS_URL: ${{ secrets.MAREA_ACCESS_URL }}
       MAREA_KEYSTORE_BASE64: ${{ secrets.MAREA_KEYSTORE_BASE64 }}
@@ -30,15 +31,8 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Aceptar licencias del Android SDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
-      - uses: gradle/actions/setup-gradle@v4
+      # Lo que necesita compilar la base de Square: Java 21, NDK, CMake, Rust (librespot) y Bungee.
+      - uses: ./.github/actions/setup
 
       # APK release (no debug): sin modo depuración la app corre mucho más fluida.
       - name: Compilar APK
@@ -55,7 +49,7 @@ jobs:
             SUFFIX="-llave-temporal"
           fi
           set -o pipefail
-          ./gradlew assembleRelease             -PMAREA_VERSION_CODE="$MAREA_VERSION_CODE"             -PMAREA_VERSION_NAME="$MAREA_VERSION_NAME" 2>&1 | tee build.log || {
+          ./gradlew :app:assembleRelease -Psquare.allAbis=true             -PMAREA_VERSION_CODE="$MAREA_VERSION_CODE"             -PMAREA_VERSION_NAME="$MAREA_VERSION_NAME" --stacktrace 2>&1 | tee build.log || {
             # Muestra los errores de Kotlin como anotaciones para verlos sin abrir el registro.
             grep -E '^e: ' build.log | head -40 | sed 's/^e: /::error::/'
             rm -f "$RUNNER_TEMP/marea-release.jks"
@@ -63,7 +57,8 @@ jobs:
           }
           rm -f "$RUNNER_TEMP/marea-release.jks"
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/marea-$MAREA_VERSION_NAME$SUFFIX.apk"
+          # El APK universal sirve en cualquier teléfono (arm64 y armv7).
+          cp app/build/outputs/apk/release/app-universal-release.apk "out/marea-$MAREA_VERSION_NAME$SUFFIX.apk"
 
       - name: Mostrar la firma del APK
         run: |
