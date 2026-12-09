@@ -3301,9 +3301,6 @@ private fun LyricsStage(
                     lyrics = shown ?: lyrics,
                     positionMs = heardMs,
                     showTranslation = translated || romanized,
-                    shareTitle = query?.title.orEmpty(),
-                    shareArtist = query?.artist.orEmpty(),
-                    shareCover = shareCover,
                     onSeek = seekHeard,
                     modifier = Modifier.fillMaxSize(),
                 )
