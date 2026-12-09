@@ -777,11 +777,12 @@ private fun Header(
                     modifier = Modifier
                         .clickable(
                             onClickLabel = stringResource(if (service == R.string.backend_spotify) R.string.backend_youtube else R.string.backend_spotify),
-                            onClick = onSwitchSource,
+                            onClick = {},
                         )
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
-                            val height = ((1f - collapse()) * placeable.height).toInt()
+                            // Marea: sin la línea "YouTube Music ⇆" (no se cambia de fuente).
+                            val height = 0
                             layout(placeable.width, height) { placeable.place(0, 0) }
                         }
                         .graphicsLayer {
