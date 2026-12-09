@@ -4365,11 +4365,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val singles = container.downloads.owners.value[DownloadStore.SINGLES].orEmpty()
             if (track.uri in singles) {
+                mareaToast("Descarga quitada")
                 container.downloads.removeSingle(track.uri)
                 runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(track.uri) }
                 sweepOrphans()
             } else {
                 if (!mareaCanDownload()) return@launch
+                mareaToast("Descargando \"${track.name}\"…")
                 container.downloads.addSingle(track)
                 startRequestedDownloads()
             }
@@ -5422,6 +5424,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Marea: descargar es de Premium. Sin plan activo se avisa y no se descarga (quitar una
      * descarga sí se puede siempre).
      */
+    private fun mareaToast(text: String) {
+        android.widget.Toast.makeText(getApplication<Application>(), text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     private fun mareaCanDownload(): Boolean {
         val app = getApplication<Application>()
         val premium = dev.lelonio.square.marea.MareaAccess.get(app).state.value
