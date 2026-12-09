@@ -892,7 +892,7 @@ fun SettingsScreen(
         // The version as a statement rather than a row: it is the one fact
         // anybody is asked for when they report something, and it was the
         // smallest line on the page.
-        if (shown == SettingsPage.About) item("version") {
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) item("version") {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -910,15 +910,15 @@ fun SettingsScreen(
 
         // The update on its own, never folded away: the one thing on this
         // page somebody comes to do rather than to read.
-        if (shown == SettingsPage.About) item("update") {
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) item("update") {
             Section(null) {
                 UpdateRow(askToInstall)
             }
         }
 
-        if (shown == SettingsPage.About) groupHeading(Group.ABOUT, open = "about" in openGroups) { toggleGroup("about") }
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) groupHeading(Group.ABOUT, open = "about" in openGroups) { toggleGroup("about") }
 
-        if (shown == SettingsPage.About && "about" in openGroups) groupItem("about", Group.ABOUT) {
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "about" in openGroups) groupItem("about", Group.ABOUT) {
             Section(stringResource(R.string.about)) {
                 Licences()
                 RowDivider()
@@ -926,7 +926,11 @@ fun SettingsScreen(
             }
         }
 
-        if (shown == SettingsPage.About && "about" in openGroups) groupEnd(Group.ABOUT)
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "about" in openGroups) groupEnd(Group.ABOUT)
+
+        // Marea: comentarios (llegan al servidor) y el pie de derechos.
+        if (shown == SettingsPage.About) item("marea-feedback") { dev.lelonio.square.marea.MareaFeedbackCard() }
+        if (shown == SettingsPage.About) item("marea-rights") { dev.lelonio.square.marea.MareaRightsFooter() }
 
         if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) groupHeading(Group.HELP, open = "help" in openGroups) { toggleGroup("help") }
 

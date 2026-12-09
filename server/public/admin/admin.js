@@ -152,6 +152,44 @@ $('#copy-code').addEventListener('click', async () => {
 async function load() {
   state = await api('GET', '/state');
   render();
+  loadFeedback().catch(() => {});
+}
+
+// ---------- Comentarios de la app ----------
+
+const FEEDBACK_LABEL = { error: 'Error', idea: 'Idea', comentario: 'Comentario' };
+
+async function loadFeedback() {
+  const { feedback } = await api('GET', '/feedback');
+  const box = $('#feedback');
+  box.replaceChildren();
+  const unread = feedback.filter((f) => !f.readAt).length;
+  $('#feedback-count').textContent = unread ? `${unread} sin leer` : '';
+  if (!feedback.length) {
+    box.append(el('p', { class: 'empty' }, 'Todavía no llegan comentarios desde la app.'));
+    return;
+  }
+  for (const f of feedback) {
+    const head = el(
+      'div',
+      { class: 'row' },
+      el('span', { class: `badge ${f.kind === 'error' ? 'off' : 'on'}` }, FEEDBACK_LABEL[f.kind] || f.kind),
+      el('strong', { class: 'gap-left' }, f.name || 'Sin cuenta'),
+      el('span', { class: 'muted gap-left' }, f.email || ''),
+      el('span', { class: 'muted gap-left' }, `${fmt(f.createdAt)} · Marea ${f.appVersion || '?'} · ${f.device || ''}`)
+    );
+    const body = el('p', { style: 'white-space: pre-wrap; margin: 8px 0 0' }, f.message);
+    const card = el('div', { class: 'panel', style: f.readAt ? 'opacity: .65' : '' }, head, body);
+    if (!f.readAt) {
+      const btn = el('button', { class: 'btn ghost small' }, 'Marcar leído');
+      btn.addEventListener('click', () => act(async () => {
+        await api('POST', `/feedback/${f.id}/read`);
+        await loadFeedback();
+      }));
+      card.append(btn);
+    }
+    box.append(card);
+  }
 }
 
 function planOptions(selected) {

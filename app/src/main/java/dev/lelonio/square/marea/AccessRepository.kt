@@ -273,6 +273,32 @@ class AccessRepository(
         }.getOrNull()
     }
 
+    /**
+     * Envía un comentario al servidor de Marea ([kind]: "error", "idea" o "comentario").
+     * Devuelve null si llegó, o el mensaje de error.
+     */
+    suspend fun sendFeedback(kind: String, message: String): String? = withContext(Dispatchers.IO) {
+        val token = prefs.getString(KEY_SESSION, null) ?: return@withContext "Inicia sesión para enviar comentarios."
+        val body = JSONObject()
+            .put("kind", kind)
+            .put("message", message)
+            .put("appVersion", dev.lelonio.square.BuildConfig.VERSION_NAME)
+            .put("device", deviceName)
+            .toString().toRequestBody(JSON)
+        val request = Request.Builder()
+            .url("$baseUrl/v1/feedback")
+            .header("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { resp ->
+                if (resp.isSuccessful) null
+                else runCatching { JSONObject(resp.body?.string().orEmpty()).optString("error") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: "No se pudo enviar. Intenta de nuevo."
+            }
+        }.getOrElse { "Sin conexión. Intenta de nuevo." }
+    }
+
     /** Verifica la sesión guardada. Con [force] = false se salta si se verificó hace poco. */
     suspend fun verify(force: Boolean = false) = withContext(Dispatchers.IO) {
         val token = prefs.getString(KEY_SESSION, null)

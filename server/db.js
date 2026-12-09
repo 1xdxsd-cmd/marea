@@ -103,6 +103,74 @@ CREATE TABLE IF NOT EXISTS email_invites (
 );
 `);
 
+// Respaldo en la nube: un documento JSON por cuenta (playlists, me gusta, historial y ajustes;
+// nunca los archivos de canciones descargadas). Así, al entrar desde otro teléfono, todo aparece.
+db.exec(`
+CREATE TABLE IF NOT EXISTS backups (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`);
+
+const MAX_BACKUP_BYTES = 4 * 1024 * 1024;
+
+// Comentarios desde la app (Ajustes → Información → Enviar comentarios): errores, ideas y comentarios.
+db.exec(`
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  message TEXT NOT NULL,
+  app_version TEXT,
+  device TEXT,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER
+);
+`);
+
+const FEEDBACK_KINDS = ['error', 'idea', 'comentario'];
+
+function addFeedback(userId, kind, message, appVersion, device) {
+  const k = FEEDBACK_KINDS.includes(kind) ? kind : 'comentario';
+  const text = String(message || '').trim().slice(0, 4000);
+  if (text.length < 3) throw httpError(400, 'Escribe un poco más.');
+  db.prepare(
+    'INSERT INTO feedback (user_id, kind, message, app_version, device, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(userId || null, k, text, String(appVersion || '').slice(0, 40), String(device || '').slice(0, 80), Date.now());
+}
+
+function listFeedback() {
+  return db
+    .prepare(
+      `SELECT f.id, f.kind, f.message, f.app_version AS appVersion, f.device, f.created_at AS createdAt,
+              f.read_at AS readAt, u.name, u.email
+         FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+        ORDER BY f.created_at DESC LIMIT 500`
+    )
+    .all();
+}
+
+function markFeedbackRead(id) {
+  return db.prepare('UPDATE feedback SET read_at = ? WHERE id = ? AND read_at IS NULL').run(Date.now(), id).changes > 0;
+}
+
+function getBackup(userId) {
+  const row = db.prepare('SELECT data, updated_at FROM backups WHERE user_id = ?').get(userId);
+  return row ? { data: row.data, updatedAt: row.updated_at } : null;
+}
+
+function saveBackup(userId, data) {
+  const text = typeof data === 'string' ? data : JSON.stringify(data);
+  if (Buffer.byteLength(text, 'utf8') > MAX_BACKUP_BYTES) throw httpError(413, 'El respaldo es demasiado grande.');
+  const updatedAt = now();
+  db.prepare(
+    `INSERT INTO backups (user_id, data, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+  ).run(userId, text, updatedAt);
+  return updatedAt;
+}
+
 const now = () => Date.now();
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
@@ -693,4 +761,9 @@ module.exports = {
   verifyToken,
   adminCount,
   setAdmin,
+  getBackup,
+  saveBackup,
+  addFeedback,
+  listFeedback,
+  markFeedbackRead,
 };
