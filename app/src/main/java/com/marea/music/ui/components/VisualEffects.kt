@@ -66,13 +66,6 @@ import kotlin.math.sin
  */
 @Composable
 fun MeshGradientBackground(accent: Color, modifier: Modifier = Modifier, intensity: Float = 1f) {
-    val still = rememberReducedMotion()
-    val t by rememberInfiniteTransition(label = "mesh").animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(40_000, easing = LinearEasing)),
-        label = "meshT"
-    )
     val colors = listOf(
         accent,
         MareaAccent,
@@ -83,7 +76,8 @@ fun MeshGradientBackground(accent: Color, modifier: Modifier = Modifier, intensi
     Box(
         modifier = modifier.drawBehind {
             if (size.minDimension <= 1f) return@drawBehind
-            val phase = if (still) 0.6f else t
+            // Fija: animarla obligaba a redibujar el vidrio de la barra en cada cuadro.
+            val phase = 0.6f
             colors.forEachIndexed { i, color ->
                 val speed = 1f + i * 0.37f
                 val cx = size.width * (0.5f + 0.38f * cos(phase * speed + i * 1.7f))

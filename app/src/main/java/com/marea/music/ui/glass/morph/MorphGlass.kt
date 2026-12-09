@@ -48,8 +48,27 @@ import kotlin.math.sin
 object LiquidGlassRenderer {
     private var available by mutableStateOf(true)
 
+    /**
+     * Marea: el vidrio líquido (shader AGSL) es opcional y viene apagado. En GPUs Adreno de gama
+     * media tardaba más de 15 s en compilar con la app congelada y luego cada cuadro salía tarde.
+     * Se activa desde Cuenta → "Vidrio líquido".
+     */
+    var userEnabled by mutableStateOf(false)
+        private set
+
+    fun load(context: android.content.Context) {
+        userEnabled = context.getSharedPreferences("marea_glass", android.content.Context.MODE_PRIVATE)
+            .getBoolean("liquid", false)
+    }
+
+    fun setUserEnabled(context: android.content.Context, on: Boolean) {
+        userEnabled = on
+        context.getSharedPreferences("marea_glass", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("liquid", on).apply()
+    }
+
     val enabled: Boolean
-        get() = available && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        get() = userEnabled && available && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /**
      * The menus' blend group, on the single-input program the bars use.

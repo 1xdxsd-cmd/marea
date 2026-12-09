@@ -331,6 +331,7 @@ fun SubscriptionScreen(
     actions: AccountActions = AccountActions()
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val subscriptionRequester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     var showBackup by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -446,6 +447,19 @@ fun SubscriptionScreen(
                     subtitle = "Detén la música mientras te duermes",
                     color = Color(0xFF7FA8FF),
                     onClick = actions.onOpenSleepTimer
+                ),
+                com.marea.music.ui.components.GlassTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Vidrio líquido",
+                    subtitle = if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled)
+                        "Activado · más pesado para el teléfono" else "Apagado · la app va más fluida",
+                    color = Color(0xFF9AD8FF),
+                    active = com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled,
+                    onClick = {
+                        com.marea.music.ui.glass.morph.LiquidGlassRenderer.setUserEnabled(
+                            context, !com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled
+                        )
+                    }
                 ),
                 com.marea.music.ui.components.GlassTile(
                     icon = Icons.Rounded.Download,
