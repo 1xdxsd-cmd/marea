@@ -32,6 +32,17 @@ class BackupManager(
     private val history: ListeningHistory
 ) {
     suspend fun export(uri: Uri) = withContext(Dispatchers.IO) {
+        val root = buildJson()
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            out.write(root.toString().toByteArray(Charsets.UTF_8))
+        } ?: error("No se pudo escribir el archivo")
+    }
+
+    /**
+     * El respaldo completo como JSON: playlists (incluida "Me gusta") con los datos de cada canción,
+     * historial y ajustes. Nunca los archivos descargados: en otro teléfono se vuelven a descargar.
+     */
+    suspend fun buildJson(): JSONObject = withContext(Dispatchers.IO) {
         val root = JSONObject()
             .put("app", "Marea")
             .put("version", 1)
@@ -55,10 +66,7 @@ class BackupManager(
         root.put("prefs", JSONObject().apply {
             PREF_FILES.forEach { name -> put(name, prefsJson(name)) }
         })
-
-        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(root.toString().toByteArray(Charsets.UTF_8))
-        } ?: error("No se pudo escribir el archivo")
+        root
     }
 
     suspend fun import(uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
@@ -67,16 +75,41 @@ class BackupManager(
         val root = runCatching { JSONObject(text) }.getOrNull()
             ?.takeIf { it.optString("app") == "Marea" }
             ?: error("Este archivo no es un respaldo de Marea")
+        restore(root)
+    }
 
-        // Playlists: se agregan las que no existan con el mismo nombre.
-        val existingNames = dao.observePlaylistsWithTracks().first().map { it.playlist.name.lowercase() }.toSet()
+    /**
+     * Junta un respaldo con lo que hay en el teléfono sin borrar nada: playlists nuevas se crean y
+     * a las que ya existen con el mismo nombre (como "Me gusta") se les agregan las canciones que
+     * les falten.
+     */
+    suspend fun restore(root: JSONObject): BackupSummary = withContext(Dispatchers.IO) {
+        val existing = dao.observePlaylistsWithTracks().first()
+            .associateBy { it.playlist.name.trim().lowercase() }
         var playlistCount = 0
         var trackCount = 0
         val playlists = root.optJSONArray("playlists") ?: JSONArray()
         for (i in 0 until playlists.length()) {
             val p = playlists.optJSONObject(i) ?: continue
             val name = p.optString("name").trim()
-            if (name.isBlank() || name.lowercase() in existingNames) continue
+            if (name.isBlank()) continue
+            val current = existing[name.lowercase()]
+            if (current != null) {
+                // Ya existe: solo se agregan las canciones que no tenga.
+                val have = current.tracks.map { it.id }.toMutableSet()
+                var position = current.tracks.size
+                val tracks = p.optJSONArray("tracks") ?: JSONArray()
+                val refs = mutableListOf<PlaylistTrackCrossRef>()
+                for (t in 0 until tracks.length()) {
+                    val track = trackFromJson(tracks.optJSONObject(t) ?: continue) ?: continue
+                    if (!have.add(track.id)) continue
+                    dao.insertTrackIgnore(TrackEntity.fromDomain(track))
+                    refs += PlaylistTrackCrossRef(playlistId = current.playlist.id, trackId = track.id, position = position++)
+                    trackCount++
+                }
+                if (refs.isNotEmpty()) dao.insertPlaylistRefs(refs)
+                continue
+            }
             val playlistId = dao.insertPlaylist(
                 PlaylistEntity(
                     name = name,

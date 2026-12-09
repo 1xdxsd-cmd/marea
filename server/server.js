@@ -9,7 +9,10 @@ const { run, tokenize } = require('./cli');
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // detrás de nginx/Caddy
-app.use(express.json({ limit: '8kb' }));
+// El respaldo en la nube puede pesar más (historial y playlists); el resto, poco.
+const smallJson = express.json({ limit: '8kb' });
+const backupJson = express.json({ limit: '4mb' });
+app.use((req, res, next) => (req.path === '/v1/backup' ? backupJson : smallJson)(req, res, next));
 
 // ---------- Utilidades ----------
 
@@ -116,6 +119,34 @@ app.get(['/downloads/latest.apk', '/downloads/marea.apk'], (req, res, next) => {
 });
 
 // Planes disponibles con precio (los muestra la app en el plan gratis).
+// ---------- Respaldo en la nube (por cuenta) ----------
+
+app.get(
+  '/v1/backup',
+  handle(async (req, res) => {
+    const user = appUser(req);
+    const backup = d.getBackup(user.id);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!backup) return res.json({ ok: true, data: null, updatedAt: 0 });
+    let data = null;
+    try { data = JSON.parse(backup.data); } catch (_e) { data = null; }
+    res.json({ ok: true, data, updatedAt: backup.updatedAt });
+  })
+);
+
+app.put(
+  '/v1/backup',
+  handle(async (req, res) => {
+    const user = appUser(req);
+    const data = req.body && req.body.data;
+    if (!data || typeof data !== 'object' || data.app !== 'Marea') {
+      throw d.httpError(400, 'Respaldo no válido.');
+    }
+    const updatedAt = d.saveBackup(user.id, data);
+    res.json({ ok: true, updatedAt });
+  })
+);
+
 app.get('/v1/plans', (_req, res) => res.json({ ok: true, plans: d.publicPlans() }));
 
 // ---------- API de la app ----------

@@ -335,12 +335,6 @@ fun SubscriptionScreen(
     val subscriptionRequester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     var showBackup by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
-    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> uri?.let(actions.onExportBackup) }
-    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let(actions.onImportBackup) }
     val focus = LocalFocusManager.current
     var code by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -471,7 +465,9 @@ fun SubscriptionScreen(
                 com.marea.music.ui.components.GlassTile(
                     icon = Icons.Rounded.Backup,
                     title = "Respaldo",
-                    subtitle = "Guarda o recupera playlists e historial",
+                    subtitle = if (actions.lastCloudSync > 0)
+                        "En tu cuenta · " + android.text.format.DateUtils.getRelativeTimeSpanString(actions.lastCloudSync).toString().lowercase()
+                    else "Se guarda solo en tu cuenta",
                     color = Color(0xFFFFB86B),
                     onClick = { showBackup = true }
                 ),
@@ -643,23 +639,23 @@ fun SubscriptionScreen(
                 title = { Text("Respaldo", color = MareaText, fontWeight = FontWeight.ExtraBold) },
                 text = {
                     Text(
-                        "Guarda tus playlists, tu historial y tus ajustes de sonido en un archivo para no " +
-                            "perderlos al cambiar de teléfono.",
+                        "Tus playlists, tus me gusta, tu historial y tus ajustes se guardan solos en tu " +
+                            "cuenta. Si entras desde otro teléfono, aparecen igual. Las canciones descargadas " +
+                            "no se suben: en el otro teléfono se vuelven a descargar.",
                         color = MareaTextSecondary
                     )
                 },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
                         showBackup = false
-                        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                        exportLauncher.launch("marea-respaldo-$date.json")
-                    }) { Text("Guardar respaldo", color = MareaCyan, fontWeight = FontWeight.Bold) }
+                        actions.onCloudSave()
+                    }) { Text("Guardar ahora", color = MareaCyan, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
                     androidx.compose.material3.TextButton(onClick = {
                         showBackup = false
-                        importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-                    }) { Text("Importar", color = MareaText) }
+                        actions.onCloudRestore()
+                    }) { Text("Recuperar", color = MareaText) }
                 }
             )
         }
@@ -919,5 +915,9 @@ data class AccountActions(
     val onOpenDownloads: () -> Unit = {},
     val onCheckUpdates: () -> Unit = {},
     val onExportBackup: (android.net.Uri) -> Unit = {},
-    val onImportBackup: (android.net.Uri) -> Unit = {}
+    val onImportBackup: (android.net.Uri) -> Unit = {},
+    /** Cuándo se guardó el respaldo en la cuenta (0 = nunca). */
+    val lastCloudSync: Long = 0L,
+    val onCloudSave: () -> Unit = {},
+    val onCloudRestore: () -> Unit = {}
 )

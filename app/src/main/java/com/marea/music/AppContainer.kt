@@ -46,6 +46,14 @@ class AppContainer(context: Context) {
     }
     val accessRepository = AccessRepository(appContext, httpClient, BuildConfig.ACCESS_SERVER_URL)
     val accessMonitor = AccessMonitor(accessRepository, playerController).also { it.start() }
+    /** Respaldo en la nube por cuenta (playlists, me gusta, historial y ajustes). */
+    val cloudSync = com.marea.music.data.backup.CloudSync(appContext, backupManager, accessRepository)
+
+    /** Trabajos que deben terminar aunque se cierre la pantalla (p. ej. subir el respaldo). */
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    fun appScopeLaunch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+        appScope.launch(block = block)
+    }
     val updateChecker = com.marea.music.data.update.UpdateChecker(httpClient, BuildConfig.ACCESS_SERVER_URL)
 
     init {

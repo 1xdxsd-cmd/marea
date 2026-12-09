@@ -298,6 +298,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // Ánimos del Inicio: primero la lista para escoger.
                     val mood by viewModel.mood.collectAsState()
+                    val lastCloudSync by viewModel.lastCloudSync.collectAsState()
                     mood?.let { m ->
                         // Dentro de LocalIsPremium: fuera de él las descargas salían con candado.
                         CompositionLocalProvider(LocalIsPremium provides playbackState.isPremium) {
@@ -577,7 +578,10 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onExportBackup = viewModel::exportBackup,
-                                            onImportBackup = viewModel::importBackup
+                                            onImportBackup = viewModel::importBackup,
+                                            lastCloudSync = lastCloudSync,
+                                            onCloudSave = { viewModel.pushCloudBackup(showResult = true) },
+                                            onCloudRestore = viewModel::pullCloudBackup
                                         )
                                     )
                                 }
@@ -723,6 +727,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick.intValue++
+    }
+
+    // Al salir de la app, el respaldo de la cuenta se sube solo.
+    override fun onStop() {
+        super.onStop()
+        if (container.accessRepository.state.value is AccessState.SignedIn) viewModel.pushCloudBackup()
     }
 
     override fun onNewIntent(intent: Intent) {

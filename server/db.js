@@ -103,6 +103,34 @@ CREATE TABLE IF NOT EXISTS email_invites (
 );
 `);
 
+// Respaldo en la nube: un documento JSON por cuenta (playlists, me gusta, historial y ajustes;
+// nunca los archivos de canciones descargadas). Así, al entrar desde otro teléfono, todo aparece.
+db.exec(`
+CREATE TABLE IF NOT EXISTS backups (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`);
+
+const MAX_BACKUP_BYTES = 4 * 1024 * 1024;
+
+function getBackup(userId) {
+  const row = db.prepare('SELECT data, updated_at FROM backups WHERE user_id = ?').get(userId);
+  return row ? { data: row.data, updatedAt: row.updated_at } : null;
+}
+
+function saveBackup(userId, data) {
+  const text = typeof data === 'string' ? data : JSON.stringify(data);
+  if (Buffer.byteLength(text, 'utf8') > MAX_BACKUP_BYTES) throw httpError(413, 'El respaldo es demasiado grande.');
+  const updatedAt = now();
+  db.prepare(
+    `INSERT INTO backups (user_id, data, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+  ).run(userId, text, updatedAt);
+  return updatedAt;
+}
+
 const now = () => Date.now();
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
@@ -693,4 +721,6 @@ module.exports = {
   verifyToken,
   adminCount,
   setAdmin,
+  getBackup,
+  saveBackup,
 };

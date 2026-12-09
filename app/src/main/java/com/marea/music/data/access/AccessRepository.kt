@@ -273,6 +273,40 @@ class AccessRepository(
         }.getOrNull()
     }
 
+    /** Respaldo de la cuenta guardado en el servidor: (datos o null, fecha) o null si falló. */
+    suspend fun fetchCloudBackup(): Pair<JSONObject?, Long>? = withContext(Dispatchers.IO) {
+        val token = prefs.getString(KEY_SESSION, null) ?: return@withContext null
+        val request = Request.Builder()
+            .url("$baseUrl/v1/backup")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string().orEmpty())
+                json.optJSONObject("data") to json.optLong("updatedAt")
+            }
+        }.getOrNull()
+    }
+
+    /** Sube el respaldo de la cuenta. Devuelve la fecha guardada o null si falló. */
+    suspend fun uploadCloudBackup(data: JSONObject): Long? = withContext(Dispatchers.IO) {
+        val token = prefs.getString(KEY_SESSION, null) ?: return@withContext null
+        val body = JSONObject().put("data", data).toString().toRequestBody(JSON)
+        val request = Request.Builder()
+            .url("$baseUrl/v1/backup")
+            .header("Authorization", "Bearer $token")
+            .put(body)
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                JSONObject(resp.body?.string().orEmpty()).optLong("updatedAt").takeIf { it > 0 }
+            }
+        }.getOrNull()
+    }
+
     /** Verifica la sesión guardada. Con [force] = false se salta si se verificó hace poco. */
     suspend fun verify(force: Boolean = false) = withContext(Dispatchers.IO) {
         val token = prefs.getString(KEY_SESSION, null)

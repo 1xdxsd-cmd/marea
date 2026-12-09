@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
 package com.marea.music.ui
 
 import androidx.lifecycle.ViewModel
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -1108,6 +1112,64 @@ class MareaViewModel(
     }
 
     // --- Respaldo ---
+
+    // ---------- Respaldo en la nube (por cuenta) ----------
+
+    /** Cuándo se guardó por última vez el respaldo en tu cuenta (0 = nunca). */
+    val lastCloudSync: StateFlow<Long> = container.cloudSync.lastSync
+
+    init {
+        // Al entrar con una cuenta en este teléfono: se recupera su respaldo y se junta con lo local.
+        viewModelScope.launch {
+            container.accessRepository.state
+                .map { st -> (st as? com.marea.music.data.access.AccessState.SignedIn)?.takeIf { !it.offline }?.email }
+                .distinctUntilChanged()
+                .collect { email ->
+                    if (email == null) {
+                        if (container.accessRepository.state.value is com.marea.music.data.access.AccessState.SignedOut) {
+                            container.cloudSync.onSignedOut()
+                        }
+                        return@collect
+                    }
+                    val summary = runCatching { container.cloudSync.onSignedIn() }.getOrNull()
+                    if (summary != null && (summary.playlists > 0 || summary.tracks > 0)) {
+                        _uiMessage.value = "Recuperamos tus playlists y tus me gusta de tu cuenta"
+                    }
+                }
+        }
+        // Cada cambio en playlists o me gusta se sube solo (agrupado unos segundos).
+        viewModelScope.launch {
+            localPlaylists
+                .map { lists -> lists.sumOf { it.tracks.size } to lists.size }
+                .distinctUntilChanged()
+                .drop(1)
+                .debounce(8_000)
+                .collect { runCatching { container.cloudSync.push() } }
+        }
+    }
+
+    /** Sube el respaldo ahora (al salir de la app o con "Guardar ahora"). */
+    fun pushCloudBackup(showResult: Boolean = false) {
+        container.appScopeLaunch {
+            val ok = runCatching { container.cloudSync.push() }.getOrDefault(false)
+            if (showResult) {
+                _uiMessage.value = if (ok) "Respaldo guardado en tu cuenta" else "No se pudo guardar el respaldo. Revisa tu conexión."
+            }
+        }
+    }
+
+    /** Trae el respaldo de la cuenta y lo junta con lo de este teléfono. */
+    fun pullCloudBackup() {
+        viewModelScope.launch {
+            _uiMessage.value = "Recuperando tu respaldo…"
+            val summary = runCatching { container.cloudSync.pull() }.getOrNull()
+            _uiMessage.value = when {
+                summary == null -> "No se pudo recuperar el respaldo. Revisa tu conexión."
+                summary.playlists == 0 && summary.tracks == 0 && summary.historyEntries == 0 -> "Tu cuenta aún no tiene respaldo guardado"
+                else -> "Recuperado: ${summary.playlists} playlists nuevas y ${summary.tracks} canciones"
+            }
+        }
+    }
 
     fun exportBackup(uri: android.net.Uri) {
         viewModelScope.launch {
