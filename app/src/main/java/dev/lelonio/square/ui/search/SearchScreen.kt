@@ -318,7 +318,8 @@ fun SearchScreen(
                 }
 
                 val videos = state.results.videos.let { if (all) it.take(TOP_RESULTS) else it }
-                if ((all || kind == Kind.VIDEOS) && videos.isNotEmpty()) {
+                // Marea: solo música, sin la sección de videos de YouTube.
+                if (false && (all || kind == Kind.VIDEOS) && videos.isNotEmpty()) {
                     item(contentType = "section") { SectionTitle(stringResource(R.string.videos)) }
                     items(
                         count = videos.size,
@@ -417,7 +418,7 @@ private fun KindRow(
         modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).then(dev.lelonio.square.ui.components.SideScrollNoBack),
     ) {
         items(
-            Kind.entries.filter { (it != Kind.VIDEOS || hasVideos) && (it != Kind.PODCASTS || hasPodcasts) },
+            Kind.entries.filter { it != Kind.VIDEOS && (it != Kind.PODCASTS || hasPodcasts) },
             key = { it.name },
         ) { entry ->
             dev.lelonio.square.ui.components.FilterChip(

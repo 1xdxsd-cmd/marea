@@ -271,7 +271,7 @@
     <string name="quality">Calidad de audio</string>
     <string name="backend">Fuente</string>
     <string name="backend_spotify">Spotify</string>
-    <string name="backend_youtube">YouTube Music</string>
+    <string name="backend_youtube">Marea</string>
     <string name="backend_note">Spotify reproduce tu cuenta: su biblioteca, sus listas, sus dispositivos. YouTube Music aquí es anónimo: la búsqueda y la reproducción funcionan, la biblioteca de una cuenta no. Cambiarlo reinicia la reproducción.</string>
     <string name="backend_choice_title">¿Desde dónde quieres escuchar?</string>
     <string name="backend_choice_subtitle">Puedes elegir la otra más adelante, en los ajustes.</string>
@@ -284,7 +284,7 @@
     <string name="popular_playlists">Listas populares</string>
     <string name="youtube_account">Cuenta de YouTube</string>
     <string name="youtube_sign_in">Iniciar sesión con Google</string>
-    <string name="use_youtube_music">Escuchar desde YouTube Music</string>
+    <string name="use_youtube_music">Escuchar en Marea</string>
     <string name="youtube_sign_in_hint">Inicia sesión con tu cuenta de Google para traer tu biblioteca, tus mixes y recomendaciones hechas para ti.</string>
     <string name="youtube_channel">Canal</string>
     <string name="youtube_session_expired">Sesión caducada</string>
@@ -336,8 +336,8 @@
     <string name="settings_group_about_summary">Licencias e informes</string>
     <string name="settings_group_help_summary">Comunidad, debates y problemas</string>
     <string name="settings_group_permissions_summary">Lo que la app pide a Spotify</string>
-    <string name="youtube_sign_in_required">Esta canción solo se puede escuchar con la sesión de YouTube Music iniciada</string>
-    <string name="youtube_signed_in_unplayable">YouTube solo ofrece esta canción con la sesión iniciada y Marea todavía no puede leerla</string>
+    <string name="youtube_sign_in_required">Esta canción no está disponible en Marea</string>
+    <string name="youtube_signed_in_unplayable">Esta canción no está disponible en Marea</string>
     <string name="page_app_summary">Idioma, barra, sistema y enlaces</string>
     <string name="page_downloads">Descargas y almacenamiento</string>
     <string name="storage_cleanup">Limpieza</string>
@@ -510,7 +510,7 @@
     <string name="trim_silence_summary">Evita el silencio al final de las canciones durante el fundido</string>
     <string name="mood_mixes">Mixes por estado de ánimo</string>
     <string name="skip_fade">Fundido al cambiar de canción</string>
-    <string name="skip_fade_note">La canción que saltas o sustituyes se desvanece mientras sube la que has elegido. Con Spotify las dos se superponen; en YouTube Music una sigue a la otra.</string>
+    <string name="skip_fade_note">La canción que saltas o sustituyes se desvanece mientras sube la que has elegido.</string>
     <string name="subscribers_count">%s suscriptores</string>
     <string name="exit_full_screen">Salir de pantalla completa</string>
     <string name="rotate_video">Girar a pantalla completa</string>
@@ -576,7 +576,7 @@
     <string name="recap_stat_plays">reproducciones</string>
     <string name="recap_stat_minutes">minutos en Marea</string>
     <string name="recap_empty">Aún no hay escuchas este mes.</string>
-    <string name="recap_partial_youtube">Incluye lo que escuchas en Marea y, mientras Marea está abierta, tu historial de YouTube Music. Las escuchas en otras apps y dispositivos son aproximadas: YouTube no da la hora, solo el día.</string>
+    <string name="recap_partial_youtube">Incluye lo que escuchas en Marea.</string>
     <string name="widget_description">Lo que suena, sus controles y tus playlists recientes</string>
     <string name="widget_nothing_playing">No suena nada</string>
     <string name="widget_open_app">Abrir Marea</string>
