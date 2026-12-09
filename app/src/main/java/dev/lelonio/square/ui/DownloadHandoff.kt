@@ -80,6 +80,13 @@ fun downloaderInstalled(context: Context): Boolean =
  * rather than falling back. The resolve is what makes the direct path safe.
  */
 fun sendForDownload(context: Context, url: String) {
+    // Marea: descargar es de Premium, también con otra app de descargas.
+    val premium = (dev.lelonio.square.marea.MareaAccess.get(context).state.value
+        as? dev.lelonio.square.marea.AccessState.SignedIn)?.hasAccess == true
+    if (!premium) {
+        android.widget.Toast.makeText(context, "Descargar es de Premium. Activa tu código en Ajustes.", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
     val share = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, url)
