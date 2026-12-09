@@ -335,7 +335,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                     ?.items.orEmpty()
                     // Marea: sin "Vídeos musicales" (el reproductor es solo de música).
                     .mapNotNull { section ->
-                        val music = section.items.filterNot { it is com.metrolist.innertube.models.VideoItem }
+                        val music = section.items.filterNot { it is SongItem && it.isVideoSong }
                         if (music.isEmpty()) null else section.title?.let { rowOf(it, music) }
                     }
             }
