@@ -133,7 +133,9 @@ fun Modifier.glow(color: Color = MareaAccent, spread: Dp = 28.dp, alpha: Float =
         )
     }
 
-/** Fondo de toda la app: azul noche con luces difusas, como agua de noche. */
+/** El fondo de la app: azul marino liso (también va dentro de la copia del vidrio líquido). */
+val MareaPageBrush = Brush.verticalGradient(listOf(Color(0xFF0E2236), MareaBg, Color(0xFF08121B)))
+
 @Composable
 fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     // Como Square: un fondo liso y quieto (aquí en el azul de Marea). Las luces que se movían
@@ -142,7 +144,7 @@ fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF0E2236), MareaBg, Color(0xFF08121B)))),
+                .background(MareaPageBrush),
             content = content
         )
     }

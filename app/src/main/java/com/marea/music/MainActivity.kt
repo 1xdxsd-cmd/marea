@@ -426,7 +426,10 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .then(
                                     if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled)
+                                        // Como Square: la copia incluye el fondo opaco. Sin él, las zonas
+                                        // transparentes salían como franjas y "pixeles" en el vidrio.
                                         Modifier.frostSource(frostSource).layerBackdrop(pageBackdrop)
+                                            .background(com.marea.music.ui.components.MareaPageBrush)
                                     else Modifier
                                 )
                                 .nestedScroll(dockScroll)
