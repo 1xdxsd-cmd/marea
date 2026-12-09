@@ -126,6 +126,9 @@ class ListeningStore(context: Context) {
     /** Writes what has not been written yet, now; when the player stops. */
     suspend fun flush() = withContext(Dispatchers.IO) { lock.withLock { writeUnwritten() } }
 
+    /** Marea: lo escuchado en YouTube Music, para personalizar Novedades. */
+    fun youtubeEvents(): List<ListeningEvent> = runCatching { read(YOUTUBE_OWNER) }.getOrDefault(emptyList())
+
     private fun known(owner: String) = owner == YOUTUBE_OWNER || owner == account
 
     private fun key(owner: String) = "events:$owner"

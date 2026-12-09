@@ -322,14 +322,22 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      * language: renaming them would be this app pretending it chose them.
      */
     override suspend fun newRows(): List<HomeRow> = withContext(Dispatchers.IO) {
-        wherever({ it.isEmpty() }) {
+        // Marea: primero lo nuevo de tus artistas y de artistas parecidos; luego lo general.
+        val personal = runCatching { mareaPersonalRows() }
+            .onFailure { android.util.Log.w(LOG_TAG, "marea personal rows: $it") }
+            .getOrDefault(emptyList())
+        personal + wherever({ it.isEmpty() }) {
         coroutineScope {
             val releases = async {
                 runCatching { YouTube.browse(NEW_RELEASES_BROWSE_ID, null).getOrThrow() }
                     .onFailure { android.util.Log.w(LOG_TAG, "new releases unavailable: $it") }
                     .getOrNull()
                     ?.items.orEmpty()
-                    .mapNotNull { section -> section.title?.let { rowOf(it, section.items) } }
+                    // Marea: sin "Vídeos musicales" (el reproductor es solo de música).
+                    .mapNotNull { section ->
+                        val music = section.items.filterNot { it is com.metrolist.innertube.models.VideoItem }
+                        if (music.isEmpty()) null else section.title?.let { rowOf(it, music) }
+                    }
             }
             val charts = async {
                 runCatching { YouTube.getChartsPage().getOrThrow() }
@@ -792,6 +800,58 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
      */
     private fun publicArtistId(id: String): String = id.removePrefix(LIBRARY_ARTIST_PREFIX)
 
+    /** Marea: lo que escuchaste (lo pone SquareApplication con el historial de escucha). */
+    var mareaHistory: () -> List<dev.lelonio.square.data.ListeningEvent> = { emptyList() }
+
+    /**
+     * Marea: "Nuevo de tus artistas" (lo más reciente de los artistas que más escuchas en los
+     * últimos 90 días) y "Para ti" (lo más reciente de artistas parecidos a ellos). Vacío si aún
+     * no hay suficiente historial: entonces Novedades queda como la general.
+     */
+    private suspend fun mareaPersonalRows(): List<HomeRow> = coroutineScope {
+        val since = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+        val top = mareaHistory()
+            .filter { it.startedAt >= since && it.track.uri.startsWith(URI_SCHEME) }
+            .flatMap { event -> event.track.artists.mapNotNull { a -> a.uri?.takeIf { it.startsWith(ARTIST_PREFIX) } } }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .take(MAREA_TOP_ARTISTS)
+            .map { publicArtistId(it.key.removePrefix(ARTIST_PREFIX)) }
+        if (top.isEmpty()) return@coroutineScope emptyList()
+
+        val pages = top.map { id -> async { runCatching { YouTube.artist(id).getOrThrow() }.getOrNull() } }.awaitAll()
+        val yearNow = java.time.Year.now().value
+        fun latest(page: com.metrolist.innertube.pages.ArtistPage?, take: Int) =
+            page?.sections.orEmpty()
+                .flatMap { it.items }
+                .filterIsInstance<com.metrolist.innertube.models.AlbumItem>()
+                .filter { (it.year ?: 0) >= yearNow - 1 }
+                .sortedByDescending { it.year ?: 0 }
+                .take(take)
+
+        val mine = pages.flatMap { latest(it, 3) }.distinctBy { it.browseId }
+            .sortedByDescending { it.year ?: 0 }
+
+        // Artistas parecidos: los que YouTube Music sugiere en la página de tus favoritos.
+        val known = top.toSet()
+        val similarIds = pages.take(4).flatMap { page ->
+            page?.sections.orEmpty().flatMap { it.items }
+                .filterIsInstance<com.metrolist.innertube.models.ArtistItem>()
+                .map { it.id }
+        }.distinct().filter { it !in known }.take(MAREA_SIMILAR_ARTISTS)
+        val similar = similarIds.map { id -> async { runCatching { YouTube.artist(id).getOrThrow() }.getOrNull() } }
+            .awaitAll()
+            .flatMap { latest(it, 2) }
+            .distinctBy { it.browseId }
+            .filter { album -> mine.none { it.browseId == album.browseId } }
+            .sortedByDescending { it.year ?: 0 }
+
+        listOfNotNull(
+            mine.takeIf { it.isNotEmpty() }?.let { rowOf("Nuevo de tus artistas", it, strapline = "Para ti") },
+            similar.takeIf { it.isNotEmpty() }?.let { rowOf("De artistas parecidos", it, strapline = "Te puede gustar") },
+        ).filterNot { it.isEmpty }
+    }
+
     /** What an artist's page said about following them. */
     private data class ArtistFacts(val channelId: String, val subscribed: Boolean)
 
@@ -976,6 +1036,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         private const val LIST_WAIT_MS = 1_500L
         const val URI_SCHEME = "ytmusic:"
         const val TRACK_PREFIX = "ytmusic:track:"
+        private const val MAREA_TOP_ARTISTS = 8
+        private const val MAREA_SIMILAR_ARTISTS = 8
         const val PLAYLIST_PREFIX = "ytmusic:playlist:"
         const val ARTIST_PREFIX = "ytmusic:artist:"
         const val ALBUM_PREFIX = "ytmusic:album:"
