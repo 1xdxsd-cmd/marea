@@ -485,7 +485,7 @@ fun SubscriptionScreen(
                 com.marea.music.ui.components.GlassTile(
                     icon = Icons.Rounded.Info,
                     title = "Acerca de",
-                    subtitle = "Marea, créditos y licencias",
+                    subtitle = "Versión y licencia",
                     color = MareaTextSecondary,
                     onClick = { showAbout = true }
                 )
@@ -671,8 +671,7 @@ fun SubscriptionScreen(
                 text = {
                     Text(
                         "App creada por Anthony Mendivil.\n\n" +
-                            "Software libre bajo GPL-3.0. Incluye ideas y código de Square (Lelonio), " +
-                            "Apolo Music, Sonora, AURA Music y el vidrio líquido de Kyant0/backdrop (Apache-2.0).",
+                            "Software libre bajo la licencia GPL-3.0.",
                         color = MareaTextSecondary
                     )
                 },
