@@ -1583,6 +1583,7 @@ fun PlayerScreen(
                                     backdrop = panelBackdrop,
                                     expandSignal = karaokeExpand,
                                     alone = lyricsAlone,
+                                    shareCover = state.artworkUrl,
                                 )
 
                                 // Effects and the queue share the lyrics' space
@@ -3161,6 +3162,8 @@ private fun LyricsStage(
      * depth effect for a lyric glanced at between the controls.
      */
     alone: Boolean = false,
+    /** Marea: la portada, para la tarjeta de versos al compartir. */
+    shareCover: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val preferences = remember(context) {
@@ -3298,6 +3301,9 @@ private fun LyricsStage(
                     lyrics = shown ?: lyrics,
                     positionMs = heardMs,
                     showTranslation = translated || romanized,
+                    shareTitle = query?.title.orEmpty(),
+                    shareArtist = query?.artist.orEmpty(),
+                    shareCover = shareCover,
                     onSeek = seekHeard,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -3314,6 +3320,9 @@ private fun LyricsStage(
                     positionMs = heardMs,
                     isPlaying = isPlaying,
                     showTranslation = translated || romanized,
+                    shareTitle = query?.title.orEmpty(),
+                    shareArtist = query?.artist.orEmpty(),
+                    shareCover = shareCover,
                     onSeek = seekHeard,
                     modifier = Modifier.fillMaxSize(),
                 )
