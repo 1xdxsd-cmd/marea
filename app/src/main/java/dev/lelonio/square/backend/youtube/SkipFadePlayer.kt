@@ -23,13 +23,28 @@ class SkipFadePlayer(
 
     // "Play next" is PlayNextPlayer's.
 
-    override fun seekToNext() = changing { super.seekToNext() }
+    // Marea: el plan Gratis revisa el salto antes del fundido (ver MareaFreePlan).
+    override val mareaChecksSkipsItself: Boolean = true
 
-    override fun seekToNextMediaItem() = changing { super.seekToNextMediaItem() }
+    override fun seekToNext() {
+        if (!dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        changing { super.seekToNext() }
+    }
 
-    override fun seekToPrevious() = changing { super.seekToPrevious() }
+    override fun seekToNextMediaItem() {
+        if (!dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        changing { super.seekToNextMediaItem() }
+    }
 
-    override fun seekToPreviousMediaItem() = changing { super.seekToPreviousMediaItem() }
+    override fun seekToPrevious() {
+        if (mareaPreviousChangesSong() && !dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        changing { super.seekToPrevious() }
+    }
+
+    override fun seekToPreviousMediaItem() {
+        if (!dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        changing { super.seekToPreviousMediaItem() }
+    }
 
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
         if (mediaItemIndex == currentMediaItemIndex) {

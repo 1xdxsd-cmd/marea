@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                 if (st is dev.lelonio.square.marea.AccessState.SignedIn) wasSignedIn = true
                 if (st is dev.lelonio.square.marea.AccessState.SignedOut && wasSignedIn) {
                     wasSignedIn = false
+                    dev.lelonio.square.marea.MareaFreePlan.stopAd()
                     controller?.run {
                         pause()
                         stop()

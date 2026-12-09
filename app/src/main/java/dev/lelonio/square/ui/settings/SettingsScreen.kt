@@ -1126,7 +1126,16 @@ private fun SettingsIndex(
         // Marea: sin la tarjeta de donaciones de Square; solo las secciones, de dos en dos.
         rows.forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { page -> PageTile(page, Modifier.weight(1f)) { onOpen(page) } }
+                pair.forEach { page ->
+                    PageTile(page, Modifier.weight(1f)) {
+                        // Marea: el ecualizador es de Premium.
+                        if (page == SettingsPage.Equalizer && !dev.lelonio.square.marea.MareaFreePlan.premium()) {
+                            dev.lelonio.square.marea.MareaFreePlan.premiumOnly("El ecualizador es de Premium.")
+                        } else {
+                            onOpen(page)
+                        }
+                    }
+                }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }

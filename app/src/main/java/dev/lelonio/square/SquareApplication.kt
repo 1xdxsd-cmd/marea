@@ -32,6 +32,8 @@ class SquareApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Marea: plan Gratis (anuncios y saltos).
+        dev.lelonio.square.marea.MareaFreePlan.init(this)
         // First, so a crash anywhere below is written down; see Report.
         dev.lelonio.square.diagnostics.Report.install(this)
         // Dev builds only: each composable's name in a system trace, while

@@ -28,6 +28,53 @@ import androidx.media3.exoplayer.source.ShuffleOrder
 @UnstableApi
 open class PlayNextPlayer(player: Player) : ForwardingPlayer(player) {
 
+    // ---- Marea: plan Gratis (anuncios y saltos por hora); ver MareaFreePlan ----
+    init {
+        addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+                dev.lelonio.square.marea.MareaFreePlan.onSongStarted(this@PlayNextPlayer, mediaItem?.mediaId)
+            }
+        })
+    }
+
+    override fun play() {
+        if (dev.lelonio.square.marea.MareaFreePlan.blockedByAd()) return
+        super.play()
+    }
+
+    /**
+     * El reproductor de YouTube (SkipFadePlayer) revisa el salto antes de su fundido y llama aquí
+     * ya aprobado; los demás se revisan aquí.
+     */
+    protected open val mareaChecksSkipsItself: Boolean = false
+
+    /** Volver al inicio de la misma canción no cuenta como salto. */
+    protected fun mareaPreviousChangesSong(): Boolean =
+        hasPreviousMediaItem() && currentPosition <= maxSeekToPreviousPosition
+
+    override fun seekToNext() {
+        if (!mareaChecksSkipsItself && !dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        super.seekToNext()
+    }
+
+    override fun seekToNextMediaItem() {
+        if (!mareaChecksSkipsItself && !dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        super.seekToNextMediaItem()
+    }
+
+    override fun seekToPrevious() {
+        if (!mareaChecksSkipsItself && mareaPreviousChangesSong() &&
+            !dev.lelonio.square.marea.MareaFreePlan.consumeSkip()
+        ) return
+        super.seekToPrevious()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        if (!mareaChecksSkipsItself && !dev.lelonio.square.marea.MareaFreePlan.consumeSkip()) return
+        super.seekToPreviousMediaItem()
+    }
+
     override fun addMediaItem(mediaItem: MediaItem) = addMediaItems(mutableListOf(mediaItem))
 
     override fun addMediaItems(mediaItems: MutableList<MediaItem>) {

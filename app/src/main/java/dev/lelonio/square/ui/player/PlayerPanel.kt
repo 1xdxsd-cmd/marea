@@ -160,7 +160,7 @@ fun PlayerPanelSection(
 
         LiquidBottomTabs(
             selectedTabIndex = selectedTabIndex,
-            onTabSelected = { onSelect(views[it]) },
+            onTabSelected = { mareaSelect(views[it], onSelect) },
             backdrop = backdrop,
             tabsCount = views.size,
             accentColor = GlassInk,
@@ -207,7 +207,7 @@ fun PlayerPanelSection(
                 label = stringResource(R.string.effects),
                 selected = selected == views.indexOf(PlayerPanel.EFFECTS),
                 marked = effectsOn,
-            ) { onSelect(PlayerPanel.EFFECTS) }
+            ) { mareaSelect(PlayerPanel.EFFECTS, onSelect) }
             PanelTab(
                 icon = PhosphorIcons.Regular.Info,
                 activeIcon = PhosphorIcons.Fill.Info,
@@ -748,4 +748,13 @@ internal fun EmptyPanel(message: String) {
             color = GlassInkDim,
         )
     }
+}
+
+/** Marea: los efectos (velocidad, tono, reverberación…) son de Premium. */
+private fun mareaSelect(view: PlayerPanel, onSelect: (PlayerPanel) -> Unit) {
+    if (view == PlayerPanel.EFFECTS && !dev.lelonio.square.marea.MareaFreePlan.premium()) {
+        dev.lelonio.square.marea.MareaFreePlan.premiumOnly("Los efectos de sonido son de Premium.")
+        return
+    }
+    onSelect(view)
 }
