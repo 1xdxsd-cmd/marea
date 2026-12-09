@@ -1141,7 +1141,7 @@ fun SquareApp(
     }
 
     // Marea: el botón de descarga del reproductor (Premium) sabe qué suena y si ya está guardado.
-    val mareaSingles = downloadOwners[dev.lelonio.square.data.DownloadStore.SINGLES].orEmpty()
+    val mareaSingles by viewModel.downloadSingles.collectAsStateWithLifecycle()
     androidx.compose.runtime.SideEffect {
         val uri = playback.mediaId
         dev.lelonio.square.marea.MareaNowPlaying.download.value =
