@@ -381,7 +381,9 @@ class AccessRepository(
             label = json.optString("label"),
             active = json.optBoolean("active", false),
             details = parseDetails(json.optJSONObject("details")),
-            expiresAt = json.optLong("expiresAt", 0L).takeIf { it > 0L },
+            // Planes permanentes llegan con una fecha enorme: se tratan como "sin vencimiento".
+            expiresAt = json.optLong("expiresAt", 0L)
+                .takeIf { it > 0L && it < System.currentTimeMillis() + 100L * 365 * 24 * 60 * 60 * 1000 },
             expired = json.optBoolean("expired", false),
             price = json.optInt("price", 0).takeIf { it > 0 },
             currency = json.optString("currency").ifBlank { "MXN" }
