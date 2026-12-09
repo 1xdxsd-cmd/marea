@@ -76,7 +76,9 @@ fun MareaGate(context: Context, content: @Composable () -> Unit) {
     when (val st = state) {
         is AccessState.Checking -> MareaSplash()
         is AccessState.SignedOut -> MareaLogin(access, st.message)
-        is AccessState.SignedIn -> if (st.hasAccess) content() else MareaPlans(access, st)
+        // Como en la Marea anterior: con sesión se entra (Gratis o Premium); el plan y el código
+        // están en Ajustes (MareaAccountCard).
+        is AccessState.SignedIn -> content()
     }
 }
 
@@ -270,5 +272,70 @@ private fun MareaField(
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboard),
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+/**
+ * Tu cuenta de Marea dentro de Ajustes: plan (Premium o Gratis), activar un código y cerrar sesión.
+ */
+@Composable
+fun MareaAccountCard(context: Context, modifier: Modifier = Modifier) {
+    val access = remember { MareaAccess.get(context) }
+    val state by access.state.collectAsState()
+    val signedIn = state as? AccessState.SignedIn ?: return
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val sub = signedIn.subscription
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .setupCard()
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(signedIn.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(signedIn.email, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                if (signedIn.hasAccess) "PREMIUM" else "GRATIS",
+                color = if (signedIn.hasAccess) Color(0xFF5CD6FF) else Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            when {
+                sub?.active == true -> "Plan ${sub.planLabel}" + (sub.expiresAt?.let { " · vence el " + java.text.DateFormat.getDateInstance().format(java.util.Date(it)) } ?: " · sin vencimiento")
+                sub?.expired == true -> "Tu plan ${sub.planLabel} venció. Activa un código para renovarlo."
+                else -> "Con Premium descargas para escuchar sin internet. Activa tu código aquí."
+            },
+            color = Color.White.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        if (sub?.active != true) {
+            Spacer(Modifier.height(12.dp))
+            MareaField(value = code, onValue = { code = it.uppercase() }, label = "Código (MAREA-XXXX-XXXX)")
+            Spacer(Modifier.height(10.dp))
+            QuietButton(
+                text = if (busy) "Activando…" else "Activar código",
+                onClick = {
+                    if (!busy && code.isNotBlank()) {
+                        busy = true
+                        scope.launch {
+                            message = access.redeem(code.trim()) ?: "¡Listo! Ya tienes Premium."
+                            busy = false
+                        }
+                    }
+                }
+            )
+        }
+        message?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(10.dp))
+        QuietButton(text = "Cerrar sesión", onClick = { scope.launch { access.logout() } })
     }
 }
