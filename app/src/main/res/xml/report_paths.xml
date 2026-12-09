@@ -2,4 +2,6 @@
 <!-- Only the reports folder, so the share sheet can reach the report and nothing else in the cache. -->
 <paths>
     <cache-path name="reports" path="reports/" />
+    <!-- Marea: la tarjeta de versos para compartir. -->
+    <cache-path name="shared" path="shared/" />
 </paths>

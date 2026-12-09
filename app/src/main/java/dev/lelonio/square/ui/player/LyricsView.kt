@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 /*
  * Synced lyrics view, contributed by @donutnotnut in Discussion #50.
  *
@@ -9,6 +11,9 @@
  */
 package dev.lelonio.square.ui.player
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -49,6 +54,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -148,9 +154,27 @@ fun LyricsView(
     modifier: Modifier = Modifier,
     /** Whether to read each line in the listener's language underneath it. */
     showTranslation: Boolean = false,
+    /** Marea: la canción, para la tarjeta de versos al compartir. */
+    shareTitle: String = "",
+    shareArtist: String = "",
+    shareCover: String? = null,
     onSeek: (Long) -> Unit,
 ) {
     val listState = remember(lyrics) { LazyListState() }
+    // Marea: versos elegidos (mantener presionado) para compartir como imagen.
+    var chosen by remember(lyrics) { androidx.compose.runtime.mutableStateOf(emptyList<Int>()) }
+    var sharing by remember(lyrics) { androidx.compose.runtime.mutableStateOf<List<String>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun toggleChosen(index: Int) {
+        chosen = when {
+            index in chosen -> chosen - index
+            chosen.size >= dev.lelonio.square.marea.MAX_SHARED_LINES -> {
+                android.widget.Toast.makeText(context, "Puedes elegir hasta ${dev.lelonio.square.marea.MAX_SHARED_LINES} versos", android.widget.Toast.LENGTH_SHORT).show()
+                chosen
+            }
+            else -> (chosen + index).sorted()
+        }
+    }
     val playbackSpeed by dev.lelonio.square.playback.AudioEffects.speed.collectAsStateWithLifecycle()
     val position by rememberSmoothPosition(positionMs, isPlaying, lyrics, playbackSpeed)
 
@@ -185,10 +209,11 @@ fun LyricsView(
         }
     }
 
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { clip = false }
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -223,10 +248,72 @@ fun LyricsView(
                     distance = distance,
                     isActive = isActive,
                     unsynced = !lyrics.synced,
-                    onClick = { line.startTimeMs?.let { onSeek(it) } },
+                    chosen = index in chosen,
+                    onClick = {
+                        if (chosen.isNotEmpty()) toggleChosen(index)
+                        else line.startTimeMs?.let { onSeek(it) }
+                    },
+                    onLongClick = { toggleChosen(index) },
                 )
             }
         }
+    }
+    // Marea: barra de selección (Cancelar · Compartir).
+    androidx.compose.animation.AnimatedVisibility(
+        visible = chosen.isNotEmpty(),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+        modifier = Modifier.align(Alignment.TopCenter),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .background(Color(0xE6101E2B))
+                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (chosen.size == 1) "1 verso" else "${chosen.size} versos",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(end = 14.dp),
+            )
+            Text(
+                "Cancelar",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .clickable { chosen = emptyList() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            Text(
+                "Compartir",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .background(Color(0xFF1E90F0))
+                    .clickable {
+                        sharing = chosen.mapNotNull { lyrics.lines.getOrNull(it)?.text?.trim() }.filter { it.isNotEmpty() }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
+    }
+    sharing?.let { lines ->
+        dev.lelonio.square.marea.ShareLyricsSheet(
+            title = shareTitle,
+            artist = shareArtist,
+            coverUrl = shareCover,
+            lines = lines,
+            onDismiss = {
+                sharing = null
+                chosen = emptyList()
+            },
+        )
     }
 }
 
@@ -293,7 +380,9 @@ private fun LyricLineItem(
     distance: Int,
     isActive: Boolean,
     unsynced: Boolean,
+    chosen: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val visualSettings = LocalLyricVisualSettings.current
 
@@ -331,7 +420,12 @@ private fun LyricLineItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !unsynced, onClick = onClick)
+            // Marea: mantener presionado elige el verso para compartir; elegido, se resalta.
+            .then(
+                if (chosen) Modifier.background(Color.White.copy(alpha = 0.14f), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                else Modifier,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 22.dp, vertical = 12.dp)
             .overflowBounds(12.dp)
             .graphicsLayer {

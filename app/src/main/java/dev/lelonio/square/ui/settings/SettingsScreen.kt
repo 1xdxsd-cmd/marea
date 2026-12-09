@@ -863,71 +863,28 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.App && "system" in openGroups) groupEnd(Group.SYSTEM)
 
+        // Marea: quién la hizo (sin los enlaces del autor de Square).
         if (shown == SettingsPage.About) item("author") {
-            Section(stringResource(R.string.developed_by)) {
-                val uriHandler = LocalUriHandler.current
+            Section("Creado por") {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { uriHandler.openUri(GITHUB_URL) }
                         .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // GitHub serves the account picture at `<user>.png`, so the
-                    // avatar follows whatever it is set to rather than being a
-                    // copy checked in here.
-                    Artwork(
-                        url = "$GITHUB_URL.png",
-                        title = GITHUB_USER,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .softShadow(CircleShape, elevation = 10.dp),
-                        corner = 27.dp,
-                        decodeSize = 54.dp,
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.marea_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(54.dp),
                     )
                     Column(
                         Modifier
                             .weight(1f)
                             .padding(start = 14.dp),
                     ) {
-                        Text(GITHUB_USER, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            GITHUB_URL.removePrefix("https://"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkDim,
-                        )
+                        Text("Anthony Mendivil", style = MaterialTheme.typography.titleMedium)
+                        Text("Marea", style = MaterialTheme.typography.bodySmall, color = InkDim)
                     }
-                    Icon(
-                        PhosphorIcons.Regular.ArrowUpRight,
-                        contentDescription = null,
-                        tint = InkDim,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                RowDivider()
-                // Beside the name rather than under About: it is about the
-                // person who makes the app, not about the build.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { uriHandler.openUri(KOFI_URL) }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.support_development), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            KOFI_URL.removePrefix("https://"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkDim,
-                        )
-                    }
-                    Icon(
-                        PhosphorIcons.Regular.ArrowUpRight,
-                        contentDescription = null,
-                        tint = InkDim,
-                        modifier = Modifier.size(18.dp),
-                    )
                 }
             }
         }
@@ -947,11 +904,6 @@ fun SettingsScreen(
                     "Marea ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    BuildConfig.BUILD_TYPE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkDim,
                 )
             }
         }
@@ -976,12 +928,12 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.About && "about" in openGroups) groupEnd(Group.ABOUT)
 
-        if (shown == SettingsPage.About) groupHeading(Group.HELP, open = "help" in openGroups) { toggleGroup("help") }
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) groupHeading(Group.HELP, open = "help" in openGroups) { toggleGroup("help") }
 
         // Where to take a question, an idea or a problem. Beside the report,
         // which is what a problem needs attached: the whole errand on one
         // page, rather than a web address to go and find.
-        if (shown == SettingsPage.About && "help" in openGroups) groupItem("help", Group.HELP) {
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "help" in openGroups) groupItem("help", Group.HELP) {
             val uriHandler = LocalUriHandler.current
             Section(stringResource(R.string.help_feedback)) {
                 ActionRow(
@@ -1004,13 +956,13 @@ fun SettingsScreen(
             }
         }
 
-        if (shown == SettingsPage.About && "help" in openGroups) groupEnd(Group.HELP)
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "help" in openGroups) groupEnd(Group.HELP)
 
-        if (shown == SettingsPage.About) groupHeading(Group.PERMISSIONS, open = "permissions" in openGroups) { toggleGroup("permissions") }
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) groupHeading(Group.PERMISSIONS, open = "permissions" in openGroups) { toggleGroup("permissions") }
 
         // Last, and tighter than the rest: a reference for whoever wants to
         // check what the app asks Spotify for, not something anyone does.
-        if (shown == SettingsPage.About && "permissions" in openGroups) groupItem("permissions", Group.PERMISSIONS) {
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "permissions" in openGroups) groupItem("permissions", Group.PERMISSIONS) {
             Section(stringResource(R.string.permissions_asked)) {
                 Text(
                     stringResource(R.string.permissions_note),
@@ -1043,7 +995,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shown == SettingsPage.About && "permissions" in openGroups) groupEnd(Group.PERMISSIONS)
+        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About && "permissions" in openGroups) groupEnd(Group.PERMISSIONS)
 
         // Spotify's sign-out, so only while Spotify is the source. On YouTube
         // Music the account section above has its own, and this one signed the
@@ -2680,3 +2632,6 @@ private const val KOFI_URL = "https://ko-fi.com/lelonio"
 private const val DISCUSSIONS_URL = "https://github.com/Lelonio/Square/discussions"
 private const val TELEGRAM_COMMUNITY_URL = "https://t.me/+SAOhZ4HTFpMwNDJk"
 private const val NEW_ISSUE_URL = "https://github.com/Lelonio/Square/issues/new/choose"
+
+/** Marea: sin "Ayuda y sugerencias" (comunidad de Square) ni "Permisos solicitados" (Spotify). */
+private const val MAREA_SQUARE_EXTRAS = false
