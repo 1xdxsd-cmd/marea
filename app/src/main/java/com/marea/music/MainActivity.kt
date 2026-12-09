@@ -376,7 +376,7 @@ class MainActivity : ComponentActivity() {
                             // píldora que se arrastra, y se pliega al desplazar hacia abajo.
                             // Pestañas de la cápsula: Inicio, Biblioteca, Podcasts y Cuenta;
                             // Buscar es el círculo de la derecha.
-                            val capsuleTabs = remember { listOf(0, 2, 3, 4) }
+                            val capsuleTabs = remember { listOf(0, 2, 3, 4, 1) } // Buscar dentro de la cápsula, como Square
                             val capsuleIndex = capsuleTabs.indexOf(selectedTab).coerceAtLeast(0)
                             com.marea.music.ui.components.MareaLiquidBar(
                                 destinations = capsuleTabs.map {
@@ -396,7 +396,7 @@ class MainActivity : ComponentActivity() {
                                 backdrop = if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled) pageBackdrop
                                     else com.marea.music.ui.glass.backdrop.backdrops.emptyBackdrop(),
                                 accessoryVisible = playbackState.currentTrack != null,
-                                indicatorVisible = selectedTab != 1,
+                                indicatorVisible = true,
                                 modifier = Modifier
                                     .navigationBarsPadding()
                                     .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)

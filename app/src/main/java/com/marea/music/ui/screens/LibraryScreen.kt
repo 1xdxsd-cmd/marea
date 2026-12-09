@@ -2,6 +2,8 @@
 
 package com.marea.music.ui.screens
 
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.unit.sp
 import com.marea.music.ui.components.pressScale
 import androidx.compose.material.icons.rounded.GridView
@@ -351,7 +353,50 @@ fun LibraryScreen(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        // Buscador dentro de la biblioteca, como Square.
+        var libraryQuery by remember { mutableStateOf("") }
+        val q = libraryQuery.trim().lowercase()
+        val shownTracks = if (q.isEmpty()) downloadedTracks else downloadedTracks.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+        val shownPlaylists = if (q.isEmpty()) playlists else playlists.filter { it.name.lowercase().contains(q) }
+        if (selectedTab != 2) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF16304A))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = MareaTextSecondary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (libraryQuery.isEmpty()) {
+                        Text("Buscar en tu biblioteca", color = MareaTextSecondary, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = libraryQuery,
+                        onValueChange = { libraryQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MareaText),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MareaCyan),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (libraryQuery.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Borrar búsqueda",
+                        tint = MareaTextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { libraryQuery = "" }
+                    )
+                }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+        }
 
         when (selectedTab) {
             0 -> {
@@ -365,11 +410,11 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = com.marea.music.ui.components.LocalBottomInset.current)
                     ) {
-                        items(downloadedTracks, key = { it.id }, contentType = { "track" }) { track ->
+                        items(shownTracks, key = { it.id }, contentType = { "track" }) { track ->
                             TrackRow(
                                 track = track,
                                 isPlaying = track.id == currentTrackId,
-                                onClick = { onPlayTrack(track, downloadedTracks) },
+                                onClick = { onPlayTrack(track, shownTracks) },
                                 onDownloadClick = { onRetryDownload(track) },
                                 onArtistClick = onArtistClick,
                                 onAddToPlaylist = { onAddToPlaylist(track) },
@@ -395,8 +440,8 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp)
                     ) {
-                        items(playlists.size, key = { playlists[it].id }) { index ->
-                            val playlist = playlists[index]
+                        items(shownPlaylists.size, key = { shownPlaylists[it].id }) { index ->
+                            val playlist = shownPlaylists[index]
                             LibraryGridTile(
                                 playlist = playlist,
                                 onClick = { openedPlaylist = playlist },
@@ -412,7 +457,7 @@ fun LibraryScreen(
                             bottom = com.marea.music.ui.components.LocalBottomInset.current
                         )
                     ) {
-                        items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
+                        items(shownPlaylists, key = { it.id }, contentType = { "playlist" }) { playlist ->
                             LibraryListRow(
                                 playlist = playlist,
                                 onClick = { openedPlaylist = playlist },

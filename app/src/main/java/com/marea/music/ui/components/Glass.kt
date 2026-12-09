@@ -136,43 +136,15 @@ fun Modifier.glow(color: Color = MareaAccent, spread: Dp = 28.dp, alpha: Float =
 /** Fondo de toda la app: azul noche con luces difusas, como agua de noche. */
 @Composable
 fun MareaBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    // Luces que flotan despacio, como agua de noche: cada una sigue su propio recorrido.
-    val transition = rememberInfiniteTransition(label = "backdrop")
-    val t1 by transition.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(23_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb1"
-    )
-    val t2 by transition.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(31_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb2"
-    )
-    val t3 by transition.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(27_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "orb3"
-    )
-    val still = rememberReducedMotion()
+    // Como Square: un fondo liso y quieto (aquí en el azul de Marea). Las luces que se movían
+    // obligaban a redibujar la pantalla entera en cada cuadro.
     CompositionLocalProvider(LocalContentColor provides MareaText) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MareaBg)
-            .drawBehind {
-                val p1 = if (still) 0.3f else t1
-                val p2 = if (still) 0.5f else t2
-                val p3 = if (still) 0.4f else t3
-                fun orb(color: Color, x: Float, y: Float, r: Float, a: Float) {
-                    val c = Offset(size.width * x, size.height * y)
-                    val radius = size.minDimension * r
-                    drawCircle(
-                        Brush.radialGradient(listOf(color.copy(alpha = a), Color.Transparent), c, radius),
-                        radius,
-                        c
-                    )
-                }
-                orb(MareaAccent, 0.05f + 0.35f * p1, 0.02f + 0.18f * p2, 0.95f, 0.30f)
-                orb(MareaCyan, 1.0f - 0.30f * p2, 0.38f + 0.22f * p3, 0.70f, 0.13f)
-                orb(MareaViolet, 0.15f + 0.30f * p3, 0.92f - 0.20f * p1, 0.85f, 0.22f)
-                orb(MareaAccentDeep, 0.85f - 0.4f * p1, 0.70f - 0.25f * p3, 0.55f, 0.16f)
-            },
-        content = content
-    )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF0E2236), MareaBg, Color(0xFF08121B)))),
+            content = content
+        )
     }
 }
 
@@ -351,10 +323,10 @@ fun GlassChip(
         modifier = modifier
             .pressScale(0.94f)
             .clip(shape)
-            .background(if (selected) Glass.selected else Glass.fill, shape)
-            .border(1.dp, if (selected) Glass.accent else Glass.border, shape)
+            // Chips de Square: sólidos, sin borde; el seleccionado más claro.
+            .background(if (selected) Color(0xFF2B5578) else Color(0xFF16304A), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -363,7 +335,7 @@ fun GlassChip(
         }
         Text(
             text = text,
-            color = if (selected) MareaText else MareaTextSecondary,
+            color = MareaText,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
         )
     }

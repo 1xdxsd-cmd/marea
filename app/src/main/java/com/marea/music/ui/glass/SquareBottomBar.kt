@@ -79,6 +79,8 @@ fun SquareBottomBar(
     accessoryHeight: Dp = 48.dp,
     /** The gap between what is playing and the row below it, while open. */
     accessoryGap: Dp = 8.dp,
+    /** Marea: false cuando Buscar va dentro de la cápsula (sin círculo aparte, como Square). */
+    hasStandalone: Boolean = true,
     capsule: @Composable (fold: () -> Float) -> Unit,
     standalone: @Composable () -> Unit,
     accessory: @Composable () -> Unit,
@@ -111,14 +113,15 @@ fun SquareBottomBar(
 
         val standaloneNode = measurables.first { it.layoutId == SlotStandalone }
         val standalonePlaceable = standaloneNode.measure(
-            Constraints.fixed(rowHeight, rowHeight),
+            if (hasStandalone) Constraints.fixed(rowHeight, rowHeight) else Constraints.fixed(0, rowHeight),
         )
+        val gapAfterCapsule = if (hasStandalone) spacingPx else 0
 
         val capsuleNode = measurables.first { it.layoutId == SlotCapsule }
         // Open, the capsule is what is left of the row; folded, it is one
         // square. The tabs inside it are laid out by the caller against the
         // same number, so the two agree without either measuring the other.
-        val capsuleOpen = width - standalonePlaceable.width - spacingPx
+        val capsuleOpen = width - standalonePlaceable.width - gapAfterCapsule
         val capsuleWidth = lerp(capsuleOpen, rowHeight, f)
         val capsulePlaceable = capsuleNode.measure(Constraints.fixed(capsuleWidth, rowHeight))
 
@@ -127,7 +130,7 @@ fun SquareBottomBar(
         // of the row: what the capsule gave up, less the two gaps.
         val accessoryOpenWidth = width
         val accessoryFoldedWidth =
-            (width - capsuleWidth - standalonePlaceable.width - spacingPx * 2).coerceAtLeast(0)
+            (width - capsuleWidth - standalonePlaceable.width - spacingPx - gapAfterCapsule).coerceAtLeast(0)
         val accessoryWidth = lerp(accessoryOpenWidth, accessoryFoldedWidth, f)
         val accessoryPlaceable = accessoryNode?.measure(
             Constraints.fixed(accessoryWidth.coerceAtLeast(1), lerp(accessoryPx, rowHeight, f)),

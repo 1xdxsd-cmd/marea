@@ -72,6 +72,7 @@ fun MareaLiquidBar(
         openHeight = 61.dp,
         foldedHeight = 58.dp,
         accessoryHeight = 60.dp,
+        hasStandalone = false,
         capsule = { readFold ->
             Box(modifier = Modifier.fillMaxSize()) {
                 // Abierta: las pestañas de vidrio. Se desvanecen en la primera mitad del plegado.

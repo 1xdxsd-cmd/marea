@@ -154,11 +154,6 @@ fun HomeScreen(
     ) {
         item(contentType = "header") {
             Box {
-                com.marea.music.ui.components.MeshGradientBackground(
-                    accent = MareaAccent,
-                    intensity = 0.8f,
-                    modifier = Modifier.matchParentSize()
-                )
                 Column {
                     SquareHomeHeader(
                         greeting = greeting(userName),
