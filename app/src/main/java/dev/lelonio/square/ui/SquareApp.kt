@@ -1142,12 +1142,28 @@ fun SquareApp(
 
     // Marea: el botón de descarga del reproductor (Premium) sabe qué suena y si ya está guardado.
     val mareaSingles by viewModel.downloadSingles.collectAsStateWithLifecycle()
+    // Leídos aquí (en la composición) para que el botón cambie en cuanto avanza o termina.
+    val mareaUri = playback.mediaId
+    val mareaDone = mareaUri != null && mareaUri in downloadedFiles
+    val mareaKept = mareaUri != null && (mareaUri in mareaSingles || mareaDone)
+    val mareaProgress = mareaUri?.let { downloadProgress[it] }
+    // Confirmación al terminar: "Lista para escuchar sin internet".
+    var mareaWasDownloading by remember(mareaUri) { mutableStateOf(false) }
+    LaunchedEffect(mareaUri, mareaProgress != null, mareaDone) {
+        if (mareaProgress != null) mareaWasDownloading = true
+        if (mareaDone && mareaWasDownloading) {
+            mareaWasDownloading = false
+            android.widget.Toast.makeText(context, "✓ Descargada: lista para escuchar sin internet", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     androidx.compose.runtime.SideEffect {
-        val uri = playback.mediaId
+        val uri = mareaUri
         dev.lelonio.square.marea.MareaNowPlaying.download.value =
             if (uri == null || playback.title.isBlank() || !viewModel.canKeep(uri)) null
             else dev.lelonio.square.marea.MareaDownloadAction(
-                kept = uri in mareaSingles || uri in downloadedFiles,
+                kept = mareaKept,
+                done = mareaDone,
+                progress = mareaProgress,
                 toggle = {
                     viewModel.toggleTrackDownload(
                         CatalogTrack(

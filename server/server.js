@@ -93,7 +93,8 @@ app.get('/v1/app-version', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.json({
       ok: true,
-      version: configCode > 0 ? pick('version') || '' : versionCode ? `1.0.${versionCode}` : '',
+      // Desde la 71 (Marea sobre la base de Square) las versiones son 2.0.N.
+      version: configCode > 0 ? pick('version') || '' : versionCode ? `${versionCode > 70 ? '2.0' : '1.0'}.${versionCode}` : '',
       versionCode,
       apkUrl: newest ? '/downloads/latest.apk' : pick('apkUrl') || '/downloads/marea.apk',
       notes: pick('notes') || '',

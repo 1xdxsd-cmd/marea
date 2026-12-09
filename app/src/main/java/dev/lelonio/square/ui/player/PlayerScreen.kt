@@ -2505,11 +2505,43 @@ private fun TopBar(
         val mareaDownload = dev.lelonio.square.marea.MareaNowPlaying.download.value
         if (mareaDownload != null) {
             GlassButton(backdrop, onClick = mareaDownload.toggle) {
-                Icon(
-                    if (mareaDownload.kept) PhosphorIcons.Fill.ArrowCircleDown else PhosphorIcons.Regular.DownloadSimple,
-                    contentDescription = stringResource(if (mareaDownload.kept) R.string.remove_download else R.string.download),
-                    tint = panelTint(mareaDownload.kept),
-                )
+                androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                    // Descargando: un anillo que se llena con el avance (o gira si aún no hay dato).
+                    val downloading = mareaDownload.kept && !mareaDownload.done
+                    if (downloading) {
+                        val p = mareaDownload.progress
+                        if (p != null && p > 0f) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                progress = { p.coerceIn(0f, 1f) },
+                                strokeWidth = 2.dp,
+                                color = panelTint(true),
+                                trackColor = panelTint(false).copy(alpha = 0.25f),
+                                modifier = Modifier.size(30.dp),
+                            )
+                        } else {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = panelTint(true),
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    }
+                    // Al terminar el icono se llena (y se anima con un pequeño salto).
+                    androidx.compose.animation.Crossfade(targetState = mareaDownload.done, label = "mareaDownload") { done ->
+                        Icon(
+                            if (done) PhosphorIcons.Fill.ArrowCircleDown else PhosphorIcons.Regular.DownloadSimple,
+                            contentDescription = stringResource(
+                                when {
+                                    done -> R.string.remove_download
+                                    downloading -> R.string.cancel_download
+                                    else -> R.string.download
+                                },
+                            ),
+                            tint = panelTint(done || downloading),
+                            modifier = Modifier.size(if (downloading) 16.dp else 22.dp),
+                        )
+                    }
+                }
             }
         }
         if (MAREA_SHOW_VIDEO && onWatchVideo != null) {

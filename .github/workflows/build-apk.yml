@@ -16,7 +16,7 @@ jobs:
       MAREA_KEYSTORE_PASSWORD: ${{ secrets.MAREA_KEYSTORE_PASSWORD }}
       # Cada compilación tiene un número mayor que la anterior, así se instala como actualización.
       MAREA_VERSION_CODE: ${{ github.run_number }}
-      MAREA_VERSION_NAME: 1.0.${{ github.run_number }}
+      MAREA_VERSION_NAME: 2.0.${{ github.run_number }}
 
     steps:
       - name: Verificar secretos
