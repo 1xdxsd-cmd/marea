@@ -75,7 +75,11 @@ fun Modifier.frosted(
         .drawBehind {
             val src = source
             val content = src?.layer
-            if (src != null && content != null && Build.VERSION.SDK_INT >= 31) {
+            // Sin vidrio líquido: cristal opaco barato (desenfocar la pantalla entera en cada
+            // cuadro hacía que la app fuera a 40 ms por cuadro en teléfonos de gama media).
+            if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled &&
+                src != null && content != null && Build.VERSION.SDK_INT >= 31
+            ) {
                 val radius = blur.toPx()
                 blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
                 val dx = src.origin.x - origin.x

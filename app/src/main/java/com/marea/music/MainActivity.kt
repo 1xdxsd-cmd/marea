@@ -393,7 +393,8 @@ class MainActivity : ComponentActivity() {
                                     if (selectedTab == 1) tabReselect++ else selectedTab = 1
                                 },
                                 fold = barFoldState,
-                                backdrop = pageBackdrop,
+                                backdrop = if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled) pageBackdrop
+                                    else com.marea.music.ui.glass.backdrop.backdrops.emptyBackdrop(),
                                 accessoryVisible = playbackState.currentTrack != null,
                                 indicatorVisible = selectedTab != 1,
                                 modifier = Modifier
@@ -420,8 +421,11 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .frostSource(frostSource)
-                                .layerBackdrop(pageBackdrop)
+                                .then(
+                                    if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled)
+                                        Modifier.frostSource(frostSource).layerBackdrop(pageBackdrop)
+                                    else Modifier
+                                )
                                 .nestedScroll(dockScroll)
                                 .padding(top = innerPadding.calculateTopPadding())
                         ) {

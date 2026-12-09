@@ -81,7 +81,10 @@ fun MareaLiquidBar(
                     backdrop = backdrop,
                     tabsCount = destinations.size,
                     accentColor = MareaCyan,
-                    containerColor = MareaGlassFilm,
+                    // Sin vidrio líquido no hay fondo copiado: película casi opaca para que el
+                    // contenido de atrás no se lea a través de la barra.
+                    containerColor = if (com.marea.music.ui.glass.morph.LiquidGlassRenderer.userEnabled) MareaGlassFilm
+                        else androidx.compose.ui.graphics.Color(0xF20E1C27),
                     indicatorColor = MareaPuck,
                     height = 61.dp,
                     lensDepth = 20.dp,

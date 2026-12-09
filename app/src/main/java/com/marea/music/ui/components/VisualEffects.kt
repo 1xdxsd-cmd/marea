@@ -104,7 +104,7 @@ fun MeshGradientBackground(accent: Color, modifier: Modifier = Modifier, intensi
 private class Particle(var x: Float, var y: Float, val r: Float, val speed: Float, val drift: Float, val alpha: Float)
 
 @Composable
-fun ParticleField(playing: Boolean, tint: Color, modifier: Modifier = Modifier, count: Int = 42) {
+fun ParticleField(playing: Boolean, tint: Color, modifier: Modifier = Modifier, count: Int = 26) {
     val still = rememberReducedMotion()
     val particles = remember {
         val random = java.util.Random(7)
@@ -113,8 +113,9 @@ fun ParticleField(playing: Boolean, tint: Color, modifier: Modifier = Modifier, 
                 x = random.nextFloat(),
                 y = random.nextFloat(),
                 r = 0.6f + random.nextFloat() * 2.2f,
-                speed = 0.012f + random.nextFloat() * 0.03f,
-                drift = (random.nextFloat() - 0.5f) * 0.02f,
+                // Fracción de la pantalla por segundo: cruzan de abajo arriba en 6–14 s.
+                speed = 0.07f + random.nextFloat() * 0.09f,
+                drift = (random.nextFloat() - 0.5f) * 0.05f,
                 alpha = 0.15f + random.nextFloat() * 0.45f
             )
         }
@@ -129,8 +130,9 @@ fun ParticleField(playing: Boolean, tint: Color, modifier: Modifier = Modifier, 
                 val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = now
                 particles.forEach { p ->
-                    p.y -= p.speed * dt * (0.4f + energy)
-                    p.x += p.drift * dt
+                    p.y -= p.speed * dt * (0.35f + energy * 0.65f)
+                    // Vaivén lateral suave mientras suben.
+                    p.x += (p.drift + kotlin.math.sin((now / 1_000_000_000.0 + p.r * 3.0)).toFloat() * 0.012f) * dt
                     if (p.y < -0.02f) { p.y = 1.02f; p.x = (p.x + 0.37f) % 1f }
                     if (p.x < 0f) p.x += 1f
                     if (p.x > 1f) p.x -= 1f

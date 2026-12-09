@@ -411,16 +411,20 @@ private fun PlayerTopBar(
                 Text(
                     "REPRODUCIENDO",
                     color = MareaTextSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Spacer(Modifier.height(2.dp))
             Text(
                 label,
                 color = MareaText,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             SleepCountdownLabel(playbackState, modifier = Modifier.padding(top = 2.dp))
         }
