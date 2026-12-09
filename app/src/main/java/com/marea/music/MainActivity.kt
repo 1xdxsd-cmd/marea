@@ -296,6 +296,21 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                    // Ánimos del Inicio: primero la lista para escoger.
+                    val mood by viewModel.mood.collectAsState()
+                    mood?.let { m ->
+                        com.marea.music.ui.components.MoodSheet(
+                            label = m.label,
+                            loading = m.loading,
+                            tracks = m.tracks,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onDismiss = viewModel::closeMood,
+                            onPlay = viewModel::playTrack,
+                            onDownload = viewModel::downloadSingleTrack,
+                            onArtistClick = { name -> viewModel.closeMood(); viewModel.openArtistPage(name) },
+                            onAddToPlaylist = { trackForPlaylist = it }
+                        )
+                    }
                     needsInstallPermission?.let { update ->
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { needsInstallPermission = null },
@@ -455,7 +470,7 @@ class MainActivity : ComponentActivity() {
                                     onPlayArtistRadio = viewModel::playArtistRadio,
                                     isPlaying = playbackState.isPlaying,
                                     onOpenAccount = { selectedTab = 4 },
-                                    onPlayMood = viewModel::playMood
+                                    onOpenMood = viewModel::openMood
                                 )
 
                                 1 -> SearchScreen(

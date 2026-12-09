@@ -129,7 +129,7 @@ fun HomeScreen(
     onPlayArtistRadio: (String) -> Unit = {},
     isPlaying: Boolean = false,
     onOpenAccount: () -> Unit = {},
-    onPlayMood: (String) -> Unit = {}
+    onOpenMood: (label: String, query: String) -> Unit = { _, _ -> }
 ) {
     var topQuery by remember { mutableStateOf("") }
     // "Tu radio": semanal o mensual.
@@ -165,7 +165,7 @@ fun HomeScreen(
                         initial = userName.trim().take(1).uppercase().ifBlank { "M" },
                         onAvatar = onOpenAccount
                     )
-                    MoodChips(onMood = onPlayMood)
+                    MoodChips(onMood = onOpenMood)
                 }
             }
         }

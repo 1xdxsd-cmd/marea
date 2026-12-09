@@ -431,24 +431,29 @@ class MareaViewModel(
         }
     }
 
-    /** Mezcla de un ánimo o género (chips del Inicio): canciones de la búsqueda, revueltas. */
-    fun playMood(query: String) {
-        radioPrepJob?.cancel()
-        radioPrepJob = viewModelScope.launch {
-            _uiMessage.value = "Preparando tu mezcla…"
+    /** Un ánimo o género abierto desde los chips del Inicio: primero se muestran las canciones. */
+    data class MoodState(val label: String, val loading: Boolean, val tracks: List<TrackItem>)
+
+    private val _mood = MutableStateFlow<MoodState?>(null)
+    val mood: StateFlow<MoodState?> = _mood.asStateFlow()
+    private var moodJob: Job? = null
+
+    fun openMood(label: String, query: String) {
+        moodJob?.cancel()
+        _mood.value = MoodState(label, loading = true, tracks = emptyList())
+        moodJob = viewModelScope.launch {
             val songs = runCatching { container.extractorRepo.searchMusic(query, originalsOnly = true) }
                 .getOrDefault(emptyList())
                 .let { com.marea.music.data.metadata.SongFilter.songsOnly(it) }
                 .let { com.marea.music.data.metadata.SongFilter.distinctSongs(it) }
-                .shuffled()
-                .take(25)
-            if (songs.isEmpty()) {
-                _uiMessage.value = "No encontramos canciones para esa mezcla"
-                return@launch
-            }
-            if (!container.playerController.uiState.value.autoRadio) container.playerController.setAutoRadio(true)
-            playTrack(songs.first(), songs)
+                .take(30)
+            if (_mood.value?.label == label) _mood.value = MoodState(label, loading = false, tracks = songs)
         }
+    }
+
+    fun closeMood() {
+        moodJob?.cancel()
+        _mood.value = null
     }
 
     /** Radio de un artista: sus canciones mezcladas con las de artistas parecidos. */

@@ -117,7 +117,7 @@ private val MOODS = listOf(
 )
 
 @Composable
-internal fun MoodChips(onMood: (String) -> Unit) {
+internal fun MoodChips(onMood: (label: String, query: String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -126,7 +126,7 @@ internal fun MoodChips(onMood: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         MOODS.forEach { (label, query) ->
-            GlassChip(text = label, selected = false, onClick = { onMood(query) })
+            GlassChip(text = label, selected = false, onClick = { onMood(label, query) })
         }
     }
 }
