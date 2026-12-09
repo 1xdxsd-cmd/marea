@@ -1489,7 +1489,9 @@ fun SquareApp(
         LaunchedEffect(landscape) { if (landscape) tabBarScroll.inline() }
         val scrollActivity = remember(tabBarScroll, foldThresholdPx) {
             dev.lelonio.square.ui.glass.ScrollActivity(
-                onFold = { tabBarScroll.inline() },
+                // Marea: en Android 10-11 la barra no se pliega al deslizar; allí la lista
+                // temblaba arriba y abajo mientras la barra se plegaba y desplegaba.
+                onFold = { if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) tabBarScroll.inline() },
                 // Only at the top. Scrolling up in the middle of a list leaves
                 // the bar where it is: it went away because the reader is
                 // reading, and it comes back when they have finished.
