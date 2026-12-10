@@ -137,6 +137,13 @@ module.exports = function mountAlexaOAuth(app, express, d, limitAuth) {
     res.json({ access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL / 1000), refresh_token: refresh });
   });
 
+  // Política de privacidad (Amazon la pide para skills con vinculación de cuentas).
+  app.get(['/privacidad', '/privacy'], (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'");
+    res.sendFile(path.join(__dirname, 'privacidad.html'));
+  });
+
   // Para el motor de audio (127.0.0.1): ¿quién es y si tiene Premium activo?
   app.get('/alexa/oauth/me', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
