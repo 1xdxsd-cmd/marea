@@ -25,6 +25,8 @@ const { spawn, spawnSync } = require("child_process");
 module.exports = function createAlexa(opts) {
   const { postJSON, port, dataDir, spawnYtdlpStream } = opts;
   const SKILL_ID = (process.env.ALEXA_SKILL_ID || "").trim();
+  // Nombre que dice Alexa: "Reproduciendo Tusa, de Karol G, en Marea Music."
+  const BRAND = (process.env.ALEXA_BRAND || "Marea Music").trim();
   const PUBLIC_URL = (process.env.ALEXA_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   const VERIFY = process.env.ALEXA_VERIFY !== "0";
   const ffLocal = path.join(__dirname, "bin", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
@@ -164,7 +166,7 @@ module.exports = function createAlexa(opts) {
     try { rest = await radio(found[0].id); } catch (e) {}
     startQueue(u, dedupe([found[0]].concat(rest)));
     await waitReady(u.items[0].id, 5500);
-    return reply({ outputSpeech: say("Poniendo " + found[0].t + (found[0].a ? ", de " + found[0].a : "") + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+    return reply({ outputSpeech: say("Reproduciendo " + found[0].t + (found[0].a ? ", de " + found[0].a : "") + ", en " + BRAND + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
   }
   async function playArtist(req, body, name) {
     const u = userOf(body);
@@ -179,7 +181,7 @@ module.exports = function createAlexa(opts) {
     try { rest = await radio(own[0].id); } catch (e) {}
     startQueue(u, dedupe(own.concat(rest)));
     await waitReady(u.items[0].id, 5500);
-    return reply({ outputSpeech: say("Poniendo la radio de " + (own[0].a || name) + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+    return reply({ outputSpeech: say("Reproduciendo la radio de " + (own[0].a || name) + ", en " + BRAND + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
   }
   async function move(req, body, delta, speak) {
     const u = userOf(body);
@@ -202,7 +204,7 @@ module.exports = function createAlexa(opts) {
       case "ArtistRadioIntent": return playArtist(req, body, slot(body, "artist"));
       case "NowPlayingIntent": {
         const it = u.items[u.i];
-        return reply({ outputSpeech: say(it ? "Está sonando " + it.t + (it.a ? ", de " + it.a : "") + "." : "No está sonando nada.") });
+        return reply({ outputSpeech: say(it ? "Está sonando " + it.t + (it.a ? ", de " + it.a : "") + ", en " + BRAND + "." : "No está sonando nada.") });
       }
       case "AMAZON.PauseIntent": case "AMAZON.StopIntent": case "AMAZON.CancelIntent":
         return reply({ directives: [stopDirective()] });
@@ -274,7 +276,7 @@ module.exports = function createAlexa(opts) {
     if (it) {
       await extendIfNeeded(u);
       await waitReady(it.id, 5000);
-      return reply({ outputSpeech: say("Continuando con " + it.t + (it.a ? ", de " + it.a : "") + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+      return reply({ outputSpeech: say("Continuando con " + it.t + (it.a ? ", de " + it.a : "") + ", en " + BRAND + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
     }
     return playQuery(req, body, DEFAULT_QUERY);
   }
