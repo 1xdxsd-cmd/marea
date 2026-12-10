@@ -203,9 +203,23 @@ module.exports = function createAlexa(opts) {
     return speak ? reply(r) : { version: "1.0", response: r };
   }
 
+  // Cada orden de voz trae dónde va el reproductor (context.AudioPlayer): con eso sabemos el segundo
+  // exacto aunque Alexa no mande PlaybackStopped al pausar.
+  function syncFromContext(body, u) {
+    const ap = (body.context || {}).AudioPlayer || {};
+    if (!ap.token || ap.offsetInMilliseconds == null) return;
+    const tok = parseToken(ap.token);
+    if (tok.gen !== u.gen || !u.items[tok.i] || u.items[tok.i].id !== tok.id) return;
+    u.i = tok.i;
+    u.offset = tok.base + (ap.offsetInMilliseconds || 0);
+    if (u.offset > 1500) pausedAt.set(tok.id, { ms: u.offset, at: Date.now() });
+    save();
+  }
+
   async function handleIntent(req, body) {
     const name = body.request.intent.name;
     const u = userOf(body);
+    if (/Pause|Stop|Cancel|Resume/.test(name)) syncFromContext(body, u);
     switch (name) {
       case "PlayIntent": return playQuery(req, body, slot(body, "query"));
       case "ArtistRadioIntent": return playArtist(req, body, slot(body, "artist"));
@@ -291,7 +305,7 @@ module.exports = function createAlexa(opts) {
   async function dispatch(req, body) {
     const t = body.request.type;
     const rq = body.request;
-    if (t !== "SessionEndedRequest") console.log("[alexa] ← " + t + (rq.intent ? " " + rq.intent.name : "") + (rq.token ? " " + rq.token : "") + (rq.offsetInMilliseconds != null ? " @" + Math.round(rq.offsetInMilliseconds / 1000) + "s" : ""));
+    if (t !== "SessionEndedRequest") console.log("[alexa] ← " + t + (rq.intent ? " " + rq.intent.name : "") + (rq.token ? " " + rq.token : "") + (rq.offsetInMilliseconds != null ? " @" + Math.round(rq.offsetInMilliseconds / 1000) + "s" : "") + (((body.context || {}).AudioPlayer || {}).offsetInMilliseconds != null ? " [reproductor " + body.context.AudioPlayer.playerActivity + " @" + Math.round(body.context.AudioPlayer.offsetInMilliseconds / 1000) + "s]" : ""));
     if (t === "LaunchRequest") return launch(req, body);
     if (t === "IntentRequest") return handleIntent(req, body);
     if (t.startsWith("AudioPlayer.")) return handleAudioEvent(req, body);
