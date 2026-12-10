@@ -4585,7 +4585,11 @@ private fun UpdatePrompt(
     (state as? Updater.State.Available)?.let { found ->
         // Already offered, and turned down. The version is remembered rather
         // than a flag, so the next release is news again.
-        if (found.version != prefs.skippedUpdate()) offered = found
+        if (found.version != prefs.skippedUpdate()) {
+            // Marea: una versión distinta a la que se cerró se vuelve a mostrar sin reiniciar la app.
+            if (offered?.version != found.version) dismissed = false
+            offered = found
+        }
     }
     val available = offered ?: return
 
@@ -4633,8 +4637,11 @@ private fun UpdatePrompt(
     )
 }
 
-/** At most one check every six hours, however often the app is opened. */
-private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+/**
+ * Marea: como mucho una consulta cada 30 minutos. Con 6 horas, quien abría la app poco
+ * después de que se subiera una versión no se enteraba hasta el otro día.
+ */
+private const val UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000L
 
 private fun savedPlaybackSeed(context: android.content.Context): PlaybackState? {
     val saved = dev.lelonio.square.data.PlaybackStore(context).load() ?: return null

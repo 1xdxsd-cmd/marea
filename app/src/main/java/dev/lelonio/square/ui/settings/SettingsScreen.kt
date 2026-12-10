@@ -892,7 +892,7 @@ fun SettingsScreen(
         // The version as a statement rather than a row: it is the one fact
         // anybody is asked for when they report something, and it was the
         // smallest line on the page.
-        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) item("version") {
+        if (shown == SettingsPage.About) item("version") {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -910,7 +910,7 @@ fun SettingsScreen(
 
         // The update on its own, never folded away: the one thing on this
         // page somebody comes to do rather than to read.
-        if (MAREA_SQUARE_EXTRAS && shown == SettingsPage.About) item("update") {
+        if (shown == SettingsPage.About) item("update") {
             Section(null) {
                 UpdateRow(askToInstall)
             }

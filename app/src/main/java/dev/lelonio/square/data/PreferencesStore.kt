@@ -475,10 +475,19 @@ class PreferencesStore(context: Context) {
      * One version rather than a set: releases only move forward, so a newer one
      * than the dismissed one is news again, and an older one cannot appear.
      */
-    fun skippedUpdate(): String? = prefs.getString(KEY_SKIPPED_UPDATE, null)
+    /**
+     * La versión que se cerró con "Más tarde". Marea: solo cuenta un día; antes valía para
+     * siempre y quien cerraba el aviso una vez ya no se enteraba de esa versión.
+     */
+    fun skippedUpdate(): String? {
+        val at = prefs.getLong(KEY_SKIPPED_UPDATE_AT, 0L)
+        if (System.currentTimeMillis() - at > 24 * 60 * 60 * 1000L) return null
+        return prefs.getString(KEY_SKIPPED_UPDATE, null)
+    }
 
     fun setSkippedUpdate(value: String) {
-        prefs.edit().putString(KEY_SKIPPED_UPDATE, value).apply()
+        prefs.edit().putString(KEY_SKIPPED_UPDATE, value)
+            .putLong(KEY_SKIPPED_UPDATE_AT, System.currentTimeMillis()).apply()
     }
 
     /** The account's country code, saved from the Spotify profile. */
@@ -525,6 +534,7 @@ class PreferencesStore(context: Context) {
         const val KEY_PROFILE_ART = "profile_art"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check"
         const val KEY_SKIPPED_UPDATE = "skipped_update"
+        const val KEY_SKIPPED_UPDATE_AT = "skipped_update_at"
         const val KEY_USER_COUNTRY = "user_country"
     }
 }
