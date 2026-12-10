@@ -9,6 +9,7 @@
 // Variables (en marea.env):
 //   ALEXA_SKILL_ID    id de tu skill (amzn1.ask.skill....). Si está, se rechazan las demás.
 //   ALEXA_PUBLIC_URL  https://tu-dominio (opcional; por defecto se usa el Host de la petición).
+//   ALEXA_DEFAULT_QUERY  qué poner al decir "abre marea" la primera vez (por defecto "Tusa Karol G": su radio son éxitos latinos).
 //   ALEXA_VERIFY=0    apaga la verificación de firma de Amazon (solo para pruebas locales).
 //   FFMPEG_PATH       ruta de ffmpeg (si no, busca marea/bin/ffmpeg y luego el PATH).
 //   CLOUDFLARED_TOKEN / ALEXA_TUNNEL=quick  HTTPS con Cloudflare Tunnel (ver abajo).
@@ -212,7 +213,7 @@ module.exports = function createAlexa(opts) {
       case "AMAZON.PreviousIntent": return move(req, body, -1, true);
       case "AMAZON.StartOverIntent": u.offset = 0; return move(req, body, 0, true);
       case "AMAZON.HelpIntent":
-        return reply({ outputSpeech: say("Puedes decir: pon Bad Bunny, pon la radio de Karol G, siguiente, pausa, o qué canción es. ¿Qué quieres escuchar?"), shouldEndSession: false });
+        return reply({ outputSpeech: say("Al abrir Marea sigue lo último que escuchaste. Puedes decir: pon Bad Bunny, pon la radio de Karol G, siguiente, pausa, o qué canción es. ¿Qué quieres escuchar?"), shouldEndSession: false });
       case "AMAZON.LoopOnIntent": case "AMAZON.LoopOffIntent": case "AMAZON.ShuffleOnIntent": case "AMAZON.ShuffleOffIntent": case "AMAZON.RepeatIntent":
         return reply({ outputSpeech: say("Eso todavía no lo puedo hacer en Marea.") });
       case "AMAZON.FallbackIntent": default:
@@ -265,9 +266,22 @@ module.exports = function createAlexa(opts) {
     return empty();
   }
 
+  // "Alexa, abre marea" → suena de una vez: sigue lo último que escuchaste o, si no hay, una radio.
+  const DEFAULT_QUERY = (process.env.ALEXA_DEFAULT_QUERY || "Tusa Karol G").trim();
+  async function launch(req, body) {
+    const u = userOf(body);
+    const it = u.items[u.i];
+    if (it) {
+      await extendIfNeeded(u);
+      await waitReady(it.id, 5000);
+      return reply({ outputSpeech: say("Continuando con " + it.t + (it.a ? ", de " + it.a : "") + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
+    }
+    return playQuery(req, body, DEFAULT_QUERY);
+  }
+
   async function dispatch(req, body) {
     const t = body.request.type;
-    if (t === "LaunchRequest") return reply({ outputSpeech: say("Bienvenido a Marea. ¿Qué quieres escuchar?"), reprompt: { outputSpeech: say("Dime una canción o un artista.") }, shouldEndSession: false });
+    if (t === "LaunchRequest") return launch(req, body);
     if (t === "IntentRequest") return handleIntent(req, body);
     if (t.startsWith("AudioPlayer.")) return handleAudioEvent(req, body);
     if (t.startsWith("PlaybackController.")) return handleController(req, body);
