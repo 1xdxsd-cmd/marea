@@ -162,6 +162,7 @@ module.exports = function createAlexa(opts) {
     let rest = [];
     try { rest = await radio(found[0].id); } catch (e) {}
     startQueue(u, dedupe([found[0]].concat(rest)));
+    await waitReady(u.items[0].id, 5500);
     return reply({ outputSpeech: say("Poniendo " + found[0].t + (found[0].a ? ", de " + found[0].a : "") + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
   }
   async function playArtist(req, body, name) {
@@ -176,6 +177,7 @@ module.exports = function createAlexa(opts) {
     let rest = [];
     try { rest = await radio(own[0].id); } catch (e) {}
     startQueue(u, dedupe(own.concat(rest)));
+    await waitReady(u.items[0].id, 5500);
     return reply({ outputSpeech: say("Poniendo la radio de " + (own[0].a || name) + "."), directives: [playDirective(req, u, "REPLACE_ALL")] });
   }
   async function move(req, body, delta, speak) {
@@ -223,7 +225,7 @@ module.exports = function createAlexa(opts) {
     const u = userOf(body);
     const tok = parseToken(r.token);
     const fresh = tok.gen === u.gen;
-    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; save(); return empty(); }
+    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; u.retried = {}; save(); return empty(); }
     if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = r.offsetInMilliseconds || 0; save(); return empty(); }
     if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
       await extendIfNeeded(u);
@@ -238,6 +240,17 @@ module.exports = function createAlexa(opts) {
       console.error("[alexa] falló " + tok.id + ": " + JSON.stringify(r.error || {}));
       u.fails = (u.fails || 0) + 1;
       if (u.fails >= 3) { console.error("[alexa] 3 fallos seguidos: me detengo"); u.fails = 0; save(); return empty(); }
+      // La Echo se cansó de esperar (yt-dlp tarda): reintenta la MISMA canción cuando ya esté lista.
+      const slow = /SERVICE_UNAVAILABLE|INTERNAL_SERVER_ERROR/.test(String((r.error || {}).type));
+      u.retried = u.retried || {};
+      if (fresh && slow && !u.retried[tok.id]) {
+        u.retried[tok.id] = 1;
+        if (await waitReady(tok.id, 6000)) {
+          u.fails = Math.max(0, u.fails - 1); u.i = tok.i; u.offset = 0; save();
+          console.log("[alexa] reintento " + tok.id + " (ya está listo)");
+          return { version: "1.0", response: { directives: [playDirective(req, u, "REPLACE_ALL")] } };
+        }
+      }
       if (fresh && tok.i + 1 < u.items.length) { u.i = tok.i + 1; u.offset = 0; save(); return { version: "1.0", response: { directives: [playDirective(req, u, "REPLACE_ALL")] } }; }
     }
     return empty();
@@ -374,6 +387,10 @@ module.exports = function createAlexa(opts) {
     building.set(v, p);
     p.then(() => building.delete(v), () => building.delete(v));
     return p;
+  }
+  // Espera a que el MP3 esté listo, como mucho ms milisegundos. true si quedó listo.
+  function waitReady(v, ms) {
+    return Promise.race([buildMp3(v).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), ms))]);
   }
   function warm(v) { if (v) buildMp3(v).catch((e) => console.error("[alexa] no pude preparar " + v + ": " + e.message)); }
 
