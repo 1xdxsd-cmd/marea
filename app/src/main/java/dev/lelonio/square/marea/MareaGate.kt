@@ -2,6 +2,7 @@ package dev.lelonio.square.marea
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,6 +336,11 @@ fun MareaAccountCard(context: Context, modifier: Modifier = Modifier) {
             )
         }
         message?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+        // Dúo / Familiar: quién está en el plan y, si eres el dueño, invitar o quitar personas.
+        val details = sub?.details
+        if (sub?.active == true && details != null && details.seats > 1) {
+            MareaFamilySection(access, details)
+        }
         Spacer(Modifier.height(12.dp))
         // Renovar o contratar: abre WhatsApp con un mensaje ya escrito.
         Text(
@@ -366,6 +372,138 @@ fun MareaAccountCard(context: Context, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(10.dp))
         QuietButton(text = "Cerrar sesión", onClick = { scope.launch { access.logout() } })
+    }
+}
+
+/**
+ * Personas del plan Dúo / Familiar. El dueño ve los correos, invita a nuevas personas
+ * (si ya tienen cuenta de Marea entran al momento; si no, cuando la creen con ese correo)
+ * y puede quitar a alguien o cancelar una invitación. Los demás solo ven quién comparte el plan.
+ */
+@Composable
+private fun MareaFamilySection(access: AccessRepository, details: FamilyDetails) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<Pair<String, suspend () -> String?>?>(null) }
+    val used = details.members.size + details.pendingEmails.size
+    val dim = Color.White.copy(alpha = 0.6f)
+
+    Spacer(Modifier.height(14.dp))
+    Text(
+        "Personas en tu plan · $used de ${details.seats}",
+        color = Color.White,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+    )
+    if (!details.isOwner) {
+        Text(
+            "Este plan lo comparte ${details.ownerName ?: "otra persona"}. Solo quien lo contrató puede invitar o quitar personas.",
+            color = dim,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    details.members.forEach { m ->
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                val tag = when {
+                    m.isYou && m.isOwner -> " · Tú (dueño)"
+                    m.isYou -> " · Tú"
+                    m.isOwner -> " · Dueño"
+                    else -> ""
+                }
+                Text(m.name + tag, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                m.email?.let { Text(it, color = dim, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (details.isOwner && !m.isOwner) {
+                Text(
+                    "Quitar",
+                    color = Color(0xFF5CD6FF),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clickable { confirm = Pair<String, suspend () -> String?>("¿Quitar a ${m.name} de tu plan? Dejará de tener Premium.") { access.removeFamilyMember(m.id) } }
+                        .padding(8.dp),
+                )
+            }
+        }
+    }
+    details.pendingEmails.forEach { p ->
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(p.email, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Text("Invitado · entra al crear su cuenta con este correo", color = dim, style = MaterialTheme.typography.bodySmall)
+            }
+            if (details.isOwner) {
+                Text(
+                    "Cancelar",
+                    color = Color(0xFF5CD6FF),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clickable { confirm = Pair<String, suspend () -> String?>("¿Cancelar la invitación a ${p.email}?") { access.removePendingEmail(p.id) } }
+                        .padding(8.dp),
+                )
+            }
+        }
+    }
+    if (details.isOwner) {
+        if (details.seatsFree > 0) {
+            Spacer(Modifier.height(12.dp))
+            MareaField(
+                value = email,
+                onValue = { email = it.trim() },
+                label = "Correo de la persona a invitar",
+                keyboard = KeyboardType.Email,
+            )
+            Spacer(Modifier.height(10.dp))
+            QuietButton(
+                text = if (busy) "Invitando…" else "Invitar (${details.seatsFree} ${if (details.seatsFree == 1) "lugar libre" else "lugares libres"})",
+                onClick = {
+                    if (!busy && email.isNotBlank()) {
+                        busy = true
+                        val invited = email
+                        scope.launch {
+                            val err = access.addFamilyEmail(invited)
+                            note = err ?: "Listo. Si $invited ya tiene cuenta de Marea, ya tiene Premium; si no, lo tendrá en cuanto se registre con ese correo."
+                            if (err == null) email = ""
+                            busy = false
+                        }
+                    }
+                },
+            )
+        } else {
+            Text(
+                "Tu plan ya no tiene lugares libres. Quita a alguien para invitar a otra persona.",
+                color = dim,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+    note?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+
+    confirm?.let { (question, action) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Plan compartido") },
+            text = { Text(question) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = null
+                    scope.launch { note = action() ?: "Listo." }
+                }) { Text("Sí") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("No") }
+            },
+        )
     }
 }
 
