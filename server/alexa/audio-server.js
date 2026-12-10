@@ -494,14 +494,12 @@ const types = {
 };
 
 /* ---------- descargar el audio con yt-dlp ---------- */
-function downloadAudio(videoId) {
-  return new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const template = path.join(cacheDir, videoId + ".%(ext)s");
+// Argumentos de yt-dlp para un video; output es la plantilla de archivo o "-" (salida estándar).
+function ytdlpArgs(videoId, output) {
     const args = [
       // Preferimos audio m4a; si no hay audio-solo, caemos a lo mejor disponible.
       "-f", "bestaudio[ext=m4a]/bestaudio/best[ext=mp4]/best",
-      "-o", template,
+      "-o", output,
       "--no-playlist",
       "--no-part",
       "--force-overwrites",
@@ -536,6 +534,24 @@ function downloadAudio(videoId) {
     // Opcional: YTDLP_EXTRA="--proxy socks5://127.0.0.1:40000 --extractor-args youtube:player_client=tv"
     if (process.env.YTDLP_EXTRA) args.push.apply(args, process.env.YTDLP_EXTRA.split(/\s+/).filter(Boolean));
     args.push("https://www.youtube.com/watch?v=" + videoId);
+    return args;
+}
+function ytdlpEnv() {
+  return Object.assign({}, process.env, {
+    TMPDIR: ytTmp, TEMP: ytTmp, TMP: ytTmp,
+    DENO_DIR: path.join(root, ".denocache"),
+  });
+}
+// Para Alexa: yt-dlp escribiendo el audio en su salida estándar mientras lo descarga.
+function spawnYtdlpStream(videoId) {
+  const c = ytdlpCommand(ytdlpArgs(videoId, "-"));
+  return spawn(c.cmd, c.args, { windowsHide: true, env: ytdlpEnv() });
+}
+function downloadAudio(videoId) {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const template = path.join(cacheDir, videoId + ".%(ext)s");
+    const args = ytdlpArgs(videoId, template);
     let child;
     try {
       // TMPDIR apunta a yt-tmp para que el binario de yt-dlp se extraiga en el disco
@@ -842,7 +858,7 @@ async function handleApi(req, res, u) {
 }
 
 /* ---------- Alexa ---------- */
-const alexa = require("./alexa")({ postJSON, port, dataDir });
+const alexa = require("./alexa")({ postJSON, port, dataDir, spawnYtdlpStream });
 
 /* ---------- servidor ---------- */
 http
