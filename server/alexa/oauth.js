@@ -82,7 +82,7 @@ module.exports = function mountAlexaOAuth(app, express, d, clientIp) {
   const htmlHeaders = (res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://pitangui.amazon.com https://layla.amazon.com https://alexa.amazon.co.jp; frame-ancestors 'none'");
   };
 
   app.get('/alexa/oauth/authorize', (req, res) => {
