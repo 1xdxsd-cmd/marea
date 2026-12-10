@@ -106,7 +106,10 @@ module.exports = function mountAlexaOAuth(app, express, d, limitAuth) {
   // Amazon cambia el código (o el refresh token) por tokens. Cliente por HTTP Basic o en el cuerpo.
   app.post('/alexa/oauth/token', form, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const fail = (status, error, desc) => res.status(status).json({ error, error_description: desc });
+    const fail = (status, error, desc) => {
+      console.log('[alexa] token rechazado (' + ((req.body || {}).grant_type || '?') + '): ' + error + ' — ' + desc);
+      return res.status(status).json({ error, error_description: desc });
+    };
     let id = (req.body || {}).client_id || '', secret = (req.body || {}).client_secret || '';
     const basic = /^Basic (.+)$/.exec(req.get('authorization') || '');
     if (basic) {
@@ -134,6 +137,7 @@ module.exports = function mountAlexaOAuth(app, express, d, limitAuth) {
     }
     const access = d.createSession(userId, 'alexa', { deviceName: 'Alexa', ttlMs: ACCESS_TTL });
     const refresh = b.grant_type === 'refresh_token' ? b.refresh_token : d.createSession(userId, 'alexa_refresh', { deviceName: 'Alexa' });
+    console.log('[alexa] token entregado a Amazon (' + b.grant_type + '): usuario ' + userId);
     res.json({ access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL / 1000), refresh_token: refresh });
   });
 
