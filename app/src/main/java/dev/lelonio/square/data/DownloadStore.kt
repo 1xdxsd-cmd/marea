@@ -450,6 +450,19 @@ class DownloadStore(context: Context) {
         }
     }
 
+    /**
+     * Takes one song out of every list that wants it (on its own, a playlist,
+     * an album, liked songs), so [pruneOrphans] can delete the file. This is what
+     * "delete this download" means to the person: the song, wherever it came from.
+     */
+    suspend fun removeEverywhere(trackUri: String) = writeLock.withLock {
+        ensureLoaded()
+        val current = _index.value
+        if (current.owners.values.none { trackUri in it }) return@withLock
+        publish(current.copy(owners = current.owners.mapValues { (_, uris) -> uris - trackUri }))
+        save()
+    }
+
     /** Adds one track to the automatic download of liked songs. */
     suspend fun addLiked(track: CatalogTrack) {
         val existing = _owners.value[LIKED].orEmpty()

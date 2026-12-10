@@ -4363,12 +4363,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleTrackDownload(track: CatalogTrack) {
         viewModelScope.launch {
-            val singles = container.downloads.owners.value[DownloadStore.SINGLES].orEmpty()
-            if (track.uri in singles) {
-                mareaToast("Descarga quitada")
-                container.downloads.removeSingle(track.uri)
+            // Descargada o pedida por cualquier lista (sola, playlist, álbum, me gusta):
+            // el botón la borra del teléfono. Antes solo se quitaba si se había bajado sola,
+            // y si venía de una playlist el botón intentaba descargarla otra vez.
+            val wanted = container.downloads.owners.value.values.any { track.uri in it }
+            if (wanted || container.downloads.isDownloaded(track.uri)) {
+                mareaToast("Descarga eliminada")
+                container.downloads.removeEverywhere(track.uri)
                 runCatching { dev.lelonio.square.download.YouTubeDownloads.stop(track.uri) }
                 sweepOrphans()
+                // Si ya no la quiere nadie pero el archivo quedó (índice viejo), se borra igual.
+                if (container.downloads.isDownloaded(track.uri)) {
+                    runCatching { dev.lelonio.square.download.YouTubeDownloads.forget(getApplication(), track.uri) }
+                    container.downloads.pruneOrphans()
+                }
             } else {
                 if (!mareaCanDownload()) return@launch
                 mareaToast("Descargando \"${track.name}\"…")
