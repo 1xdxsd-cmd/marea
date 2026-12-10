@@ -219,10 +219,20 @@ module.exports = function createAlexa(opts) {
   async function handleIntent(req, body) {
     const name = body.request.intent.name;
     const u = userOf(body);
-    if (/Pause|Stop|Cancel|Resume/.test(name)) syncFromContext(body, u);
+    if (/Pause|Stop|Cancel|Resume|Forward|Rewind/.test(name)) syncFromContext(body, u);
     switch (name) {
       case "PlayIntent": return playQuery(req, body, slot(body, "query"));
       case "ArtistRadioIntent": return playArtist(req, body, slot(body, "artist"));
+      case "ForwardIntent": case "RewindIntent": {
+        if (!u.items[u.i]) return reply({ outputSpeech: say("No está sonando nada.") });
+        const num = (n) => { const x = parseInt(slot(body, n), 10); return isNaN(x) ? 0 : x; };
+        let ms = (num("seconds") + num("minutes") * 60) * 1000;
+        if (!ms) ms = 30000; // "adelanta" sin cantidad → 30 segundos
+        const before = u.offset || 0;
+        u.offset = Math.max(0, before + (name === "ForwardIntent" ? ms : -ms));
+        save();
+        return reply({ directives: [playDirective(req, u, "REPLACE_ALL")] });
+      }
       case "NowPlayingIntent": {
         const it = u.items[u.i];
         return reply({ outputSpeech: say(it ? "Está sonando " + it.t + (it.a ? ", de " + it.a : "") + ", en " + BRAND + "." : "No está sonando nada.") });
@@ -236,7 +246,7 @@ module.exports = function createAlexa(opts) {
       case "AMAZON.PreviousIntent": return move(req, body, -1, true);
       case "AMAZON.StartOverIntent": u.offset = 0; return move(req, body, 0, true);
       case "AMAZON.HelpIntent":
-        return reply({ outputSpeech: say("Al abrir Marea sigue lo último que escuchaste. Puedes decir: pon Bad Bunny, pon la radio de Karol G, siguiente, pausa, o qué canción es. ¿Qué quieres escuchar?"), shouldEndSession: false });
+        return reply({ outputSpeech: say("Al abrir Marea sigue lo último que escuchaste. Puedes decir: pon Bad Bunny, adelanta 30 segundos, pon la radio de Karol G, siguiente, pausa, o qué canción es. ¿Qué quieres escuchar?"), shouldEndSession: false });
       case "AMAZON.LoopOnIntent": case "AMAZON.LoopOffIntent": case "AMAZON.ShuffleOnIntent": case "AMAZON.ShuffleOffIntent": case "AMAZON.RepeatIntent":
         return reply({ outputSpeech: say("Eso todavía no lo puedo hacer en Marea.") });
       case "AMAZON.FallbackIntent": default:

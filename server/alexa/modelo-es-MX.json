@@ -64,6 +64,120 @@
           ]
         },
         {
+          "name": "ForwardIntent",
+          "slots": [
+            {
+              "name": "seconds",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "minutes",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "adelanta",
+            "adelanta {seconds} segundos",
+            "adelanta {minutes} minutos",
+            "adelanta {minutes} minuto",
+            "adelanta {minutes} minutos y {seconds} segundos",
+            "que adelanta {seconds} segundos",
+            "que adelanta {minutes} minutos",
+            "adelante",
+            "adelante {seconds} segundos",
+            "adelante {minutes} minutos",
+            "adelante {minutes} minuto",
+            "adelante {minutes} minutos y {seconds} segundos",
+            "que adelante {seconds} segundos",
+            "que adelante {minutes} minutos",
+            "avanza",
+            "avanza {seconds} segundos",
+            "avanza {minutes} minutos",
+            "avanza {minutes} minuto",
+            "avanza {minutes} minutos y {seconds} segundos",
+            "que avanza {seconds} segundos",
+            "que avanza {minutes} minutos",
+            "avance",
+            "avance {seconds} segundos",
+            "avance {minutes} minutos",
+            "avance {minutes} minuto",
+            "avance {minutes} minutos y {seconds} segundos",
+            "que avance {seconds} segundos",
+            "que avance {minutes} minutos",
+            "salta",
+            "salta {seconds} segundos",
+            "salta {minutes} minutos",
+            "salta {minutes} minuto",
+            "salta {minutes} minutos y {seconds} segundos",
+            "que salta {seconds} segundos",
+            "que salta {minutes} minutos",
+            "brinca",
+            "brinca {seconds} segundos",
+            "brinca {minutes} minutos",
+            "brinca {minutes} minuto",
+            "brinca {minutes} minutos y {seconds} segundos",
+            "que brinca {seconds} segundos",
+            "que brinca {minutes} minutos"
+          ]
+        },
+        {
+          "name": "RewindIntent",
+          "slots": [
+            {
+              "name": "seconds",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "minutes",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "atrasa",
+            "atrasa {seconds} segundos",
+            "atrasa {minutes} minutos",
+            "atrasa {minutes} minuto",
+            "atrasa {minutes} minutos y {seconds} segundos",
+            "que atrasa {seconds} segundos",
+            "que atrasa {minutes} minutos",
+            "atrase",
+            "atrase {seconds} segundos",
+            "atrase {minutes} minutos",
+            "atrase {minutes} minuto",
+            "atrase {minutes} minutos y {seconds} segundos",
+            "que atrase {seconds} segundos",
+            "que atrase {minutes} minutos",
+            "regresa",
+            "regresa {seconds} segundos",
+            "regresa {minutes} minutos",
+            "regresa {minutes} minuto",
+            "regresa {minutes} minutos y {seconds} segundos",
+            "que regresa {seconds} segundos",
+            "que regresa {minutes} minutos",
+            "regrese",
+            "regrese {seconds} segundos",
+            "regrese {minutes} minutos",
+            "regrese {minutes} minuto",
+            "regrese {minutes} minutos y {seconds} segundos",
+            "que regrese {seconds} segundos",
+            "que regrese {minutes} minutos",
+            "retrocede",
+            "retrocede {seconds} segundos",
+            "retrocede {minutes} minutos",
+            "retrocede {minutes} minuto",
+            "retrocede {minutes} minutos y {seconds} segundos",
+            "que retrocede {seconds} segundos",
+            "que retrocede {minutes} minutos",
+            "retroceda",
+            "retroceda {seconds} segundos",
+            "retroceda {minutes} minutos",
+            "retroceda {minutes} minuto",
+            "retroceda {minutes} minutos y {seconds} segundos",
+            "que retroceda {seconds} segundos",
+            "que retroceda {minutes} minutos"
+          ]
+        },
+        {
           "name": "AMAZON.CancelIntent",
           "samples": []
         },
