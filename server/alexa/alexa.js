@@ -122,10 +122,13 @@ module.exports = function createAlexa(opts) {
     const it = u.items[u.i];
     warm(it.id);
     if (u.items[u.i + 1]) warm(u.items[u.i + 1].id);
+    // Continuar a la mitad: la Echo no salta bien dentro del audio, así que el servidor manda la
+    // canción ya recortada desde ese segundo (&t=) y el token guarda dónde empieza ese recorte.
+    const sec = HAS_FFMPEG && (u.offset || 0) > 1500 ? Math.floor(u.offset / 1000) : 0;
     const stream = {
-      url: baseUrl(req) + (HAS_FFMPEG ? "/alexa/audio?v=" : "/audio?v=") + encodeURIComponent(it.id),
-      token: u.gen + "|" + u.i + "|" + it.id,
-      offsetInMilliseconds: u.offset || 0,
+      url: baseUrl(req) + (HAS_FFMPEG ? "/alexa/audio?v=" : "/audio?v=") + encodeURIComponent(it.id) + (sec ? "&t=" + sec : ""),
+      token: u.gen + "|" + u.i + "|" + it.id + (sec ? "|" + sec * 1000 : ""),
+      offsetInMilliseconds: HAS_FFMPEG ? 0 : (u.offset || 0),
     };
     if (behavior === "ENQUEUE") stream.expectedPreviousToken = prevToken;
     return {
@@ -134,7 +137,7 @@ module.exports = function createAlexa(opts) {
     };
   }
   const stopDirective = () => ({ type: "AudioPlayer.Stop" });
-  function parseToken(tok) { const p = String(tok || "").split("|"); return { gen: +p[0], i: +p[1], id: p[2] }; }
+  function parseToken(tok) { const p = String(tok || "").split("|"); return { gen: +p[0], i: +p[1], id: p[2], base: +p[3] || 0 }; }
 
   async function extendIfNeeded(u) {
     if (u.items.length - u.i > 3 || u.extending) return;
@@ -229,7 +232,7 @@ module.exports = function createAlexa(opts) {
     const tok = parseToken(r.token);
     const fresh = tok.gen === u.gen;
     if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; u.retried = {}; save(); return empty(); }
-    if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = r.offsetInMilliseconds || 0; save(); return empty(); }
+    if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = tok.base + (r.offsetInMilliseconds || 0); save(); return empty(); }
     if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
       await extendIfNeeded(u);
       if (u.i + 1 >= u.items.length) return empty();
@@ -479,10 +482,26 @@ module.exports = function createAlexa(opts) {
     })();
   }
 
+  // La canción desde el segundo t (para "continúa"): se corta el MP3 ya guardado, sin volver a convertir.
+  async function serveFrom(v, t, req, res) {
+    console.log("[alexa] audio " + v + " desde " + t + "s ua=" + String(req.headers["user-agent"] || "-").slice(0, 40));
+    let file;
+    try { file = await buildMp3(v); } catch (e) { res.writeHead(502); return res.end(); }
+    res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "Accept-Ranges": "none" });
+    if (req.method === "HEAD") return res.end();
+    const ff = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-ss", String(t), "-i", file, "-c", "copy", "-f", "mp3", "pipe:1"], { windowsHide: true });
+    ff.stdout.pipe(res);
+    ff.on("error", () => res.end());
+    ff.on("close", () => res.end());
+    req.on("close", () => { try { ff.kill("SIGKILL"); } catch (e) {} });
+  }
+
   async function handleAudio(req, res, u) {
     const v = (u.searchParams.get("v") || "").trim();
     if (!/^[\w-]{6,20}$/.test(v)) { res.writeHead(400); return res.end(); }
     const range = req.headers.range || "";
+    const t = Math.max(0, parseInt(u.searchParams.get("t") || "0", 10) || 0);
+    if (t > 0 && HAS_FFMPEG) return serveFrom(v, t, req, res);
     console.log("[alexa] audio " + v + " " + req.method + (range ? " " + range : "") + " ua=" + String(req.headers["user-agent"] || "-").slice(0, 60));
     if (!HAS_FFMPEG) { res.writeHead(302, { Location: "/audio?v=" + v }); return res.end(); }
     const ready = path.join(mp3Dir, v + ".mp3");
