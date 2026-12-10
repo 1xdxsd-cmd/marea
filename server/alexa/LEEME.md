@@ -29,6 +29,10 @@ Opcional: `alexa/marea.env` acepta la configuración del motor de audio (por eje
 **Ya está listo:** el túnel de Cloudflare `marea.ventasthalia.com` apunta al servidor de cuentas.
 Abre https://marea.ventasthalia.com/alexa. Si sale `{"error":"usa POST"}`, la skill está lista para Amazon.
 
+**Importante si usas un Worker de Cloudflare (como `demo`):** el Worker cambia el nombre del servidor al reenviar la petición, así que pon en `alexa/marea.env`:
+`ALEXA_PUBLIC_URL=https://marea.ventasthalia.com`
+Sin esto la Echo recibe una dirección de audio que no existe y falla con `MEDIA_ERROR_INVALID_REQUEST` sin llegar a pedirla.
+
 ## 3. Crear la skill en Amazon
 
 1. Entra a <https://developer.amazon.com/alexa/console/ask> con **la misma cuenta de Amazon que usa tu Echo**.
