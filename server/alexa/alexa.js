@@ -118,8 +118,12 @@ module.exports = function createAlexa(opts) {
   const reply = (response) => ({ version: "1.0", response: Object.assign({ shouldEndSession: true }, response) });
   const empty = () => ({ version: "1.0", response: {} });
   function baseUrl(req) { return PUBLIC_URL || "https://" + (req.headers["x-forwarded-host"] || req.headers.host); }
+  // Dónde se pausó cada canción. Si la Echo continúa por su cuenta vuelve a pedir la misma URL
+  // desde 0 (sin Range), así que el servidor manda el audio desde ese punto.
+  const pausedAt = new Map(); // videoId → { ms, at }
   function playDirective(req, u, behavior, prevToken) {
     const it = u.items[u.i];
+    pausedAt.delete(it.id); // esta orden ya dice desde dónde (&t=) o empieza de 0
     warm(it.id);
     if (u.items[u.i + 1]) warm(u.items[u.i + 1].id);
     // Continuar a la mitad: la Echo no salta bien dentro del audio, así que el servidor manda la
@@ -232,7 +236,7 @@ module.exports = function createAlexa(opts) {
     const tok = parseToken(r.token);
     const fresh = tok.gen === u.gen;
     if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; u.retried = {}; save(); return empty(); }
-    if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = tok.base + (r.offsetInMilliseconds || 0); save(); return empty(); }
+    if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = tok.base + (r.offsetInMilliseconds || 0); if (u.offset > 1500) pausedAt.set(tok.id, { ms: u.offset, at: Date.now() }); save(); return empty(); }
     if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
       await extendIfNeeded(u);
       if (u.i + 1 >= u.items.length) return empty();
@@ -286,6 +290,8 @@ module.exports = function createAlexa(opts) {
 
   async function dispatch(req, body) {
     const t = body.request.type;
+    const rq = body.request;
+    if (t !== "SessionEndedRequest") console.log("[alexa] ← " + t + (rq.intent ? " " + rq.intent.name : "") + (rq.token ? " " + rq.token : "") + (rq.offsetInMilliseconds != null ? " @" + Math.round(rq.offsetInMilliseconds / 1000) + "s" : ""));
     if (t === "LaunchRequest") return launch(req, body);
     if (t === "IntentRequest") return handleIntent(req, body);
     if (t.startsWith("AudioPlayer.")) return handleAudioEvent(req, body);
@@ -502,6 +508,8 @@ module.exports = function createAlexa(opts) {
     const range = req.headers.range || "";
     const t = Math.max(0, parseInt(u.searchParams.get("t") || "0", 10) || 0);
     if (t > 0 && HAS_FFMPEG) return serveFrom(v, t, req, res);
+    const paused = pausedAt.get(v);
+    if (HAS_FFMPEG && paused && !/bytes=[1-9]/.test(range) && Date.now() - paused.at < 12 * 3600e3) return serveFrom(v, Math.floor(paused.ms / 1000), req, res);
     console.log("[alexa] audio " + v + " " + req.method + (range ? " " + range : "") + " ua=" + String(req.headers["user-agent"] || "-").slice(0, 60));
     if (!HAS_FFMPEG) { res.writeHead(302, { Location: "/audio?v=" + v }); return res.end(); }
     const ready = path.join(mp3Dir, v + ".mp3");
