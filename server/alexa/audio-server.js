@@ -868,6 +868,7 @@ http
     if (u.pathname.startsWith("/api/")) return handleApi(req, res, u);
     if (u.pathname === "/alexa") return alexa.handleRequest(req, res);
     if (u.pathname === "/alexa/audio") return alexa.handleAudio(req, res, u);
+    if (u.pathname.startsWith("/alexa/ad/")) return alexa.handleAd(req, res, u);
 
     let p = decodeURIComponent(u.pathname);
     if (p === "/") p = "/index.html";

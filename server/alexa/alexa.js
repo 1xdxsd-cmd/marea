@@ -43,6 +43,60 @@ module.exports = function createAlexa(opts) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { try { fs.writeFileSync(stateFile, JSON.stringify(users)); } catch (e) {} }, 500);
   }
+  /* ---------- cuenta vinculada: Premium o Free ----------
+     Con la cuenta vinculada, cada petición trae context.System.user.accessToken; se lo preguntamos al
+     servidor de cuentas (127.0.0.1:ACCOUNTS_PORT/alexa/oauth/me) y lo guardamos 5 minutos. */
+  const ACCOUNTS_PORT = parseInt(process.env.ACCOUNTS_PORT || "0", 10);
+  const planCache = new Map(); // token → { linked, premium, name, at }
+  function fetchPlan(token) {
+    return new Promise((resolve) => {
+      if (!ACCOUNTS_PORT) return resolve(null);
+      const rq = http.get({ host: "127.0.0.1", port: ACCOUNTS_PORT, path: "/alexa/oauth/me", headers: { Authorization: "Bearer " + token }, timeout: 3000 }, (r) => {
+        let b = ""; r.setEncoding("utf8"); r.on("data", (d) => (b += d));
+        r.on("end", () => {
+          if (r.statusCode === 401) return resolve({ linked: false, premium: false });
+          try { const j = JSON.parse(b); resolve({ linked: true, premium: !!j.premium, name: j.name || "" }); } catch (e) { resolve(null); }
+        });
+      });
+      rq.on("error", () => resolve(null));
+      rq.on("timeout", () => rq.destroy());
+    });
+  }
+  async function planOf(body, u) {
+    const token = (((body.context || {}).System || {}).user || {}).accessToken || "";
+    if (!token) { u.linked = false; u.premium = false; return u; }
+    const c = planCache.get(token);
+    if (c && Date.now() - c.at < 5 * 60e3) { u.linked = c.linked; u.premium = c.premium; return u; }
+    const p = await fetchPlan(token);
+    if (p) { planCache.set(token, Object.assign(p, { at: Date.now() })); u.linked = p.linked; u.premium = p.premium; }
+    else if (c) { u.linked = c.linked; u.premium = c.premium; } // el servidor de cuentas no contestó: lo último que sabíamos
+    else { u.linked = true; u.premium = false; }
+    return u;
+  }
+
+  /* ---------- anuncios (solo Free) ----------
+     MP3 en alexa/ads/. Cada ALEXA_AD_EVERY canciones (3 por defecto) se mete un anuncio en la cola. */
+  const ADS_DIR = path.join(__dirname, "ads");
+  const AD_EVERY = Math.max(1, parseInt(process.env.ALEXA_AD_EVERY || "3", 10) || 3);
+  const isAd = (it) => !!it && String(it.id).startsWith("ad:");
+  function adFiles() { try { return fs.readdirSync(ADS_DIR).filter((n) => /\.mp3$/i.test(n)).sort(); } catch (e) { return []; } }
+  function maybeInsertAd(u) {
+    if (u.premium || (u.sinceAd || 0) < AD_EVERY || isAd(u.items[u.i]) || isAd(u.items[u.i + 1])) return;
+    const files = adFiles();
+    if (!files.length) return;
+    u.adTurn = ((u.adTurn || 0) + 1) % files.length;
+    const f = files[u.adTurn];
+    u.items.splice(u.i + 1, 0, { id: "ad:" + f + ":" + Date.now().toString(36), t: "Anuncio", a: BRAND + " · Hazte Premium para quitar los anuncios" });
+  }
+  // Recordatorio para vincular la cuenta (una vez al día como mucho).
+  function linkNudge(u, response) {
+    if (u.linked || Date.now() - (u.nudgedAt || 0) < 24 * 3600e3) return response;
+    u.nudgedAt = Date.now(); save();
+    response.card = { type: "LinkAccount" };
+    if (response.outputSpeech) response.outputSpeech = say(response.outputSpeech.ssml.replace(/<\/?speak>/g, "") + " Para usar tu Premium, vincula tu cuenta de Marea en la app Alexa.");
+    return response;
+  }
+
   function userOf(body) {
     const id = (((body.context || {}).System || {}).user || {}).userId || ((body.session || {}).user || {}).userId || "anon";
     const key = crypto.createHash("sha1").update(id).digest("hex").slice(0, 16);
@@ -123,9 +177,21 @@ module.exports = function createAlexa(opts) {
   const pausedAt = new Map(); // videoId → { ms, at }
   function playDirective(req, u, behavior, prevToken) {
     const it = u.items[u.i];
+    if (isAd(it)) {
+      const file = it.id.split(":")[1];
+      const next = u.items[u.i + 1];
+      if (next && !isAd(next)) warm(next.id);
+      return {
+        type: "AudioPlayer.Play", playBehavior: behavior,
+        audioItem: {
+          stream: Object.assign({ url: baseUrl(req) + "/alexa/ad/" + encodeURIComponent(file), token: u.gen + "|" + u.i + "|" + it.id, offsetInMilliseconds: 0 }, behavior === "ENQUEUE" ? { expectedPreviousToken: prevToken } : {}),
+          metadata: { title: it.t, subtitle: it.a },
+        },
+      };
+    }
     pausedAt.delete(it.id); // esta orden ya dice desde dónde (&t=) o empieza de 0
     warm(it.id);
-    if (u.items[u.i + 1]) warm(u.items[u.i + 1].id);
+    if (u.items[u.i + 1] && !isAd(u.items[u.i + 1])) warm(u.items[u.i + 1].id);
     // Continuar a la mitad: la Echo no salta bien dentro del audio, así que el servidor manda la
     // canción ya recortada desde ese segundo (&t=) y el token guarda dónde empieza ese recorte.
     const sec = HAS_FFMPEG && (u.offset || 0) > 1500 ? Math.floor(u.offset / 1000) : 0;
@@ -147,7 +213,7 @@ module.exports = function createAlexa(opts) {
     if (u.items.length - u.i > 3 || u.extending) return;
     u.extending = true;
     try {
-      const last = u.items[u.items.length - 1];
+      const last = u.items.slice().reverse().find((x) => !isAd(x));
       const more = await radio(last.id);
       u.items = dedupe(u.items.concat(more)).slice(-200);
     } catch (e) { console.error("[alexa] no pude extender la cola: " + e.message); }
@@ -193,8 +259,13 @@ module.exports = function createAlexa(opts) {
   async function move(req, body, delta, speak) {
     const u = userOf(body);
     if (!u.items.length) return reply({ outputSpeech: say("No hay nada en la cola. Pídeme una canción.") });
+    if (delta > 0 && isAd(u.items[u.i]) && !u.premium) {
+      const r = { outputSpeech: say("Tu música sigue en cuanto termine el anuncio. Con Premium no hay anuncios.") };
+      return speak ? reply(r) : empty();
+    }
     if (delta > 0) await extendIfNeeded(u);
-    const ni = u.i + delta;
+    let ni = u.i + delta;
+    while (delta < 0 && ni > 0 && isAd(u.items[ni])) ni--;
     if (ni < 0) { u.offset = 0; }
     else if (ni >= u.items.length) return reply({ outputSpeech: say("Ya no hay más canciones en la cola.") });
     else { u.i = ni; u.offset = 0; }
@@ -219,6 +290,7 @@ module.exports = function createAlexa(opts) {
   async function handleIntent(req, body) {
     const name = body.request.intent.name;
     const u = userOf(body);
+    await planOf(body, u);
     if (/Pause|Stop|Cancel|Resume|Forward|Rewind/.test(name)) syncFromContext(body, u);
     switch (name) {
       case "PlayIntent": return playQuery(req, body, slot(body, "query"));
@@ -235,6 +307,7 @@ module.exports = function createAlexa(opts) {
       }
       case "NowPlayingIntent": {
         const it = u.items[u.i];
+        if (isAd(it)) return reply({ outputSpeech: say("Es un anuncio de " + BRAND + ". Tu música sigue en unos segundos.") });
         return reply({ outputSpeech: say(it ? "Está sonando " + it.t + (it.a ? ", de " + it.a : "") + ", en " + BRAND + "." : "No está sonando nada.") });
       }
       case "AMAZON.PauseIntent": case "AMAZON.StopIntent": case "AMAZON.CancelIntent":
@@ -259,10 +332,16 @@ module.exports = function createAlexa(opts) {
     const u = userOf(body);
     const tok = parseToken(r.token);
     const fresh = tok.gen === u.gen;
-    if (type === "PlaybackStarted" && fresh) { u.i = tok.i; u.offset = 0; u.fails = 0; u.retried = {}; save(); return empty(); }
+    if (type === "PlaybackStarted" && fresh) {
+      u.i = tok.i; u.offset = 0; u.fails = 0; u.retried = {};
+      if (isAd(u.items[u.i])) u.sinceAd = 0; else if (!tok.base) u.sinceAd = (u.sinceAd || 0) + 1;
+      save(); return empty();
+    }
     if (type === "PlaybackStopped" && fresh) { u.i = tok.i; u.offset = tok.base + (r.offsetInMilliseconds || 0); if (u.offset > 1500) pausedAt.set(tok.id, { ms: u.offset, at: Date.now() }); save(); return empty(); }
     if (type === "PlaybackNearlyFinished" && fresh && tok.i === u.i) {
+      await planOf(body, u);
       await extendIfNeeded(u);
+      maybeInsertAd(u);
       if (u.i + 1 >= u.items.length) return empty();
       const cur = r.token;
       u.i += 1; u.offset = 0;
@@ -316,8 +395,15 @@ module.exports = function createAlexa(opts) {
     const t = body.request.type;
     const rq = body.request;
     if (t !== "SessionEndedRequest") console.log("[alexa] ← " + t + (rq.intent ? " " + rq.intent.name : "") + (rq.token ? " " + rq.token : "") + (rq.offsetInMilliseconds != null ? " @" + Math.round(rq.offsetInMilliseconds / 1000) + "s" : "") + (((body.context || {}).AudioPlayer || {}).offsetInMilliseconds != null ? " [reproductor " + body.context.AudioPlayer.playerActivity + " @" + Math.round(body.context.AudioPlayer.offsetInMilliseconds / 1000) + "s]" : ""));
-    if (t === "LaunchRequest") return launch(req, body);
-    if (t === "IntentRequest") return handleIntent(req, body);
+    if (t === "LaunchRequest" || t === "IntentRequest") {
+      const u = userOf(body);
+      await planOf(body, u);
+      const out = t === "LaunchRequest" ? await launch(req, body) : await handleIntent(req, body);
+      // Al empezar a sonar algo, recordar (máx. 1 vez al día) que vincule su cuenta.
+      const r = out && out.response;
+      if (r && r.outputSpeech && (r.directives || []).some((x) => x.type === "AudioPlayer.Play")) linkNudge(u, r);
+      return out;
+    }
     if (t.startsWith("AudioPlayer.")) return handleAudioEvent(req, body);
     if (t.startsWith("PlaybackController.")) return handleController(req, body);
     return empty(); // SessionEndedRequest, System.ExceptionEncountered…
@@ -478,7 +564,7 @@ module.exports = function createAlexa(opts) {
       })();
     });
   }
-  function warm(v) { if (v) buildMp3(v).catch((e) => console.error("[alexa] no pude preparar " + v + ": " + e.message)); }
+  function warm(v) { if (v && !String(v).startsWith("ad:")) buildMp3(v).catch((e) => console.error("[alexa] no pude preparar " + v + ": " + e.message)); }
 
   // Manda el MP3 mientras ffmpeg lo escribe (sin tamaño): el sonido empieza en cuanto hay datos.
   function streamGrowing(v, entry, req, res) {
@@ -524,6 +610,29 @@ module.exports = function createAlexa(opts) {
     ff.on("error", () => res.end());
     ff.on("close", () => res.end());
     req.on("close", () => { try { ff.kill("SIGKILL"); } catch (e) {} });
+  }
+
+  // Anuncios: archivos fijos de alexa/ads, con tamaño y Range.
+  function handleAd(req, res, u) {
+    const name = decodeURIComponent(u.pathname.slice("/alexa/ad/".length));
+    if (!/^[\w.-]+\.mp3$/i.test(name)) { res.writeHead(400); return res.end(); }
+    const file = path.join(ADS_DIR, name);
+    let size;
+    try { size = fs.statSync(file).size; } catch (e) { res.writeHead(404); return res.end(); }
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
+    let start = 0, end = size - 1, status = 200;
+    const headers = { "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" };
+    if (m && (m[1] || m[2])) {
+      if (m[1]) start = parseInt(m[1], 10); else start = Math.max(0, size - parseInt(m[2], 10));
+      if (m[1] && m[2]) end = Math.min(size - 1, parseInt(m[2], 10));
+      if (start > end) { res.writeHead(416, { "Content-Range": "bytes */" + size }); return res.end(); }
+      status = 206; headers["Content-Range"] = "bytes " + start + "-" + end + "/" + size;
+    }
+    headers["Content-Length"] = end - start + 1;
+    console.log("[alexa] anuncio " + name);
+    res.writeHead(status, headers);
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file, { start, end }).pipe(res);
   }
 
   async function handleAudio(req, res, u) {
@@ -600,5 +709,5 @@ module.exports = function createAlexa(opts) {
   })();
 
   console.log("alexa: /alexa listo" + (SKILL_ID ? " (skill " + SKILL_ID.slice(-8) + ")" : " (sin ALEXA_SKILL_ID: acepta cualquier skill)") + (VERIFY ? "" : " [firma SIN verificar]") + (HAS_FFMPEG ? ", audio MP3 con ffmpeg" : ", sin ffmpeg: se manda el m4a"));
-  return { handleRequest, handleAudio, _searchSongs: searchSongs, _radio: radio };
+  return { handleRequest, handleAudio, handleAd, _searchSongs: searchSongs, _radio: radio };
 };

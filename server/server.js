@@ -44,6 +44,8 @@ function rateLimit(name, max, windowMs) {
 }
 const limitRedeem = rateLimit('redeem', 10, 15 * 60 * 1000);
 const limitAuth = rateLimit('auth', 20, 15 * 60 * 1000);
+// Vincular la cuenta de Marea con Alexa (OAuth) y decirle al motor si es Premium.
+require('./alexa/oauth')(app, express, d, limitAuth);
 
 // Envuelve un handler y convierte errores con .status en respuestas JSON.
 const handle = (fn) => async (req, res) => {
@@ -570,7 +572,7 @@ if (!require('fs').existsSync(path.join(adminDir, 'index.html'))) {
   console.error(`AVISO: falta ${path.join(adminDir, 'index.html')}. Sube la carpeta public/ completa junto a server.js.`);
 }
 app.listen(port, host, () => {
-  alexaEngine.start();
+  alexaEngine.start(port);
   console.log(`Servidor de acceso de Marea en http://${host}:${port}`);
   console.log(`Web de administración: /admin`);
   const code = ensureSetupCode();

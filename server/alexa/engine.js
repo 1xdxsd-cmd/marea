@@ -9,11 +9,11 @@ const { spawn } = require("child_process");
 const ENGINE = path.join(__dirname, "audio-server.js");
 const PORT = parseInt(process.env.ALEXA_ENGINE_PORT || "5181", 10);
 const enabled = fs.existsSync(ENGINE) && process.env.ALEXA_DISABLE !== "1";
-let child = null, fails = 0, stopping = false;
+let child = null, fails = 0, stopping = false, accountsPort = 0;
 
 function launch() {
   if (stopping) return;
-  const env = Object.assign({}, process.env, { PORT: String(PORT), HOST: "127.0.0.1" });
+  const env = Object.assign({}, process.env, { PORT: String(PORT), HOST: "127.0.0.1", ACCOUNTS_PORT: String(accountsPort || "") });
   delete env.SERVER_PORT;
   child = spawn(process.execPath, [ENGINE], { cwd: __dirname, env, windowsHide: true, stdio: ["ignore", "inherit", "inherit"] });
   const t0 = Date.now();
@@ -27,8 +27,9 @@ function launch() {
   });
 }
 
-function start() {
+function start(port) {
   if (!enabled) return;
+  accountsPort = port || 0;
   // Primero los binarios (si faltan); el motor arranca igual cuando termine.
   const setup = spawn(process.execPath, [path.join(__dirname, "setup-bins.js")], { cwd: __dirname, windowsHide: true, stdio: "inherit" });
   setup.on("exit", launch);
@@ -40,7 +41,7 @@ function start() {
 
 function proxy(req, res, next) {
   const p = req.originalUrl.split("?")[0];
-  if (p !== "/alexa" && p !== "/alexa/audio") return next();
+  if (p !== "/alexa" && p !== "/alexa/audio" && !p.startsWith("/alexa/ad/")) return next();
   if (!enabled) return res.status(404).end();
   const headers = Object.assign({}, req.headers, { "x-forwarded-host": req.headers["x-forwarded-host"] || req.headers.host });
   const up = http.request({ host: "127.0.0.1", port: PORT, method: req.method, path: req.originalUrl, headers }, (r) => {
