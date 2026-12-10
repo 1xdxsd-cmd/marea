@@ -64,7 +64,12 @@ ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
 </main></body></html>`;
 }
 
-module.exports = function mountAlexaOAuth(app, express, d, limitAuth) {
+module.exports = function mountAlexaOAuth(app, express, d, clientIp) {
+  // Solo cuentan los intentos con contraseña equivocada, por persona (IP real) y correo.
+  const fails = new Map();
+  const failKey = (req, email) => clientIp(req) + '|' + String(email || '').trim().toLowerCase();
+  const tooMany = (key) => (fails.get(key) || []).filter((t) => Date.now() - t < 15 * 60e3).length >= 10;
+  const addFail = (key) => fails.set(key, (fails.get(key) || []).filter((t) => Date.now() - t < 15 * 60e3).concat(Date.now()));
   const form = express.urlencoded({ extended: false, limit: '8kb' });
 
   function checkClient(params) {
@@ -86,20 +91,27 @@ module.exports = function mountAlexaOAuth(app, express, d, limitAuth) {
     res.type('html').send(page(req.query));
   });
 
-  app.post('/alexa/oauth/authorize', limitAuth, form, async (req, res) => {
+  app.post('/alexa/oauth/authorize', form, async (req, res) => {
     htmlHeaders(res);
     const p = req.body || {};
     try { checkClient(p); } catch (e) { return res.status(e.status || 400).type('text/plain').send(e.message); }
+    const key = failKey(req, p.email);
+    if (tooMany(key)) return res.status(200).type('html').send(page(p, 'Demasiados intentos con contraseña equivocada. Espera 15 minutos.'));
     let user;
     try { user = await d.authenticate(p.email, p.password); }
-    catch (e) { return res.status(200).type('html').send(page(p, e.status ? e.message : 'No se pudo iniciar sesión.')); }
+    catch (e) {
+      addFail(key);
+      console.log('[alexa] vinculación: contraseña o correo incorrecto');
+      return res.status(200).type('html').send(page(p, e.status ? e.message : 'No se pudo iniciar sesión.'));
+    }
+    fails.delete(key);
     const code = crypto.randomBytes(24).toString('base64url');
     codes.set(code, { userId: user.id, redirectUri: p.redirect_uri, exp: Date.now() + CODE_TTL });
     for (const [k, v] of codes) if (v.exp < Date.now()) codes.delete(k);
     const back = new URL(p.redirect_uri);
     back.searchParams.set('code', code);
     if (p.state) back.searchParams.set('state', p.state);
-    console.log('[alexa] cuenta vinculada: usuario ' + user.id);
+    console.log('[alexa] inicio de sesión para vincular: usuario ' + user.id + ' (falta que Amazon pida el token)');
     res.redirect(302, back.toString());
   });
 

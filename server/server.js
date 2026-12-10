@@ -20,6 +20,10 @@ app.use((req, res, next) => (req.path === '/v1/backup' ? backupJson : smallJson)
 
 // ---------- Utilidades ----------
 
+// IP real de la persona. Detrás del Worker de Cloudflare req.ip es la misma para todos,
+// así que se usa la cabecera que pone Cloudflare (CF-Connecting-IP).
+const clientIp = (req) => String(req.get('cf-connecting-ip') || (req.get('x-forwarded-for') || '').split(',')[0] || req.ip || '').trim();
+
 // Límite simple de intentos por IP y por grupo de rutas.
 function rateLimit(name, max, windowMs) {
   const hits = new Map();
@@ -33,19 +37,20 @@ function rateLimit(name, max, windowMs) {
   }, 5 * 60 * 1000).unref();
   return (req, res, next) => {
     const t = Date.now();
-    const list = (hits.get(req.ip) || []).filter((x) => t - x < windowMs);
+    const ip = clientIp(req);
+    const list = (hits.get(ip) || []).filter((x) => t - x < windowMs);
     if (list.length >= max) {
       return res.status(429).json({ error: 'Demasiados intentos. Prueba en unos minutos.' });
     }
     list.push(t);
-    hits.set(req.ip, list);
+    hits.set(ip, list);
     next();
   };
 }
 const limitRedeem = rateLimit('redeem', 10, 15 * 60 * 1000);
 const limitAuth = rateLimit('auth', 20, 15 * 60 * 1000);
 // Vincular la cuenta de Marea con Alexa (OAuth) y decirle al motor si es Premium.
-require('./alexa/oauth')(app, express, d, limitAuth);
+require('./alexa/oauth')(app, express, d, clientIp);
 
 // Envuelve un handler y convierte errores con .status en respuestas JSON.
 const handle = (fn) => async (req, res) => {
