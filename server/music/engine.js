@@ -454,9 +454,21 @@ async function similarToArtists(names) {
 
 // Sin cookies, los clientes de teléfono no piden token. Con cookies, el de TV es el que las acepta.
 const CLIENTS = ['ANDROID_VR', 'IOS', 'YTMUSIC', 'TV', 'WEB_EMBEDDED'];
-const CLIENTS_COOKIE = ['TV', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'ANDROID_VR', 'IOS', 'YTMUSIC', 'MWEB', 'WEB'];
+const CLIENTS_COOKIE = ['YTMUSIC', 'TV', 'ANDROID_VR', 'IOS', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'MWEB', 'WEB'];
 const streams = ttlCache(400, 4 * 60 * 60 * 1000);
+// El método que funcionó se recuerda aunque el servidor se reinicie, para no probar los demás.
+const CLIENT_FILE = path.join(path.dirname(process.env.MAREA_DB || path.join(__dirname, '..', 'marea.db')), 'marea-yt-client.txt');
 let goodClient = null;
+try {
+  goodClient = fs.readFileSync(CLIENT_FILE, 'utf8').trim() || null;
+} catch (_e) {
+  /* primera vez */
+}
+function rememberClient(client) {
+  if (client === goodClient) return;
+  goodClient = client;
+  fs.writeFile(CLIENT_FILE, client, () => {});
+}
 
 async function probe(url) {
   const ctrl = new AbortController();
@@ -498,12 +510,15 @@ async function streamFor(id, { fresh = false } = {}) {
         continue;
       }
       const url = await f.decipher(y.session.player);
-      const status = await probe(url);
-      if (status !== 206 && status !== 200) {
-        errors.push(`${client}: YouTube respondió ${status}`);
-        continue;
+      // Con el método que ya sabemos que sirve no hace falta la prueba extra (ahorra una vuelta).
+      if (fresh || client !== goodClient) {
+        const status = await probe(url);
+        if (status !== 206 && status !== 200) {
+          errors.push(`${client}: YouTube respondió ${status}`);
+          continue;
+        }
       }
-      goodClient = client;
+      rememberClient(client);
       const exp = Number(new URL(url).searchParams.get('expire')) * 1000 || Date.now() + 4 * 3600 * 1000;
       const s = {
         url,
@@ -634,10 +649,12 @@ async function diag() {
     const r = await videoSearch('Bad Bunny Monaco');
     out.search = r.length > 0;
     const id = r[0]?.track.id || '_PJvpq8uOZM';
-    goodClient = null;
-    const s = await streamFor(id, { fresh: true });
+    streams.delete(id);
+    const t0 = Date.now();
+    const s = await streamFor(id);
     out.stream = true;
     out.client = s.client;
+    out.ms = Date.now() - t0;
   } catch (e) {
     out.error = e.message;
     if (e.details) out.details = e.details;
