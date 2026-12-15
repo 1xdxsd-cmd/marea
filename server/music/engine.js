@@ -4,11 +4,70 @@
 // éxitos) vienen de Deezer, como en la app Android.
 
 const vm = require('vm');
+const fs = require('fs');
+const path = require('path');
 const T = require('./text');
+
+// ---------- Conexión con YouTube: cookies y proxy opcionales ----------
+// Si YouTube marca la IP del servidor como "robot" (LOGIN_REQUIRED), se arregla con:
+//   - youtube-cookies.txt junto a index.js (cookies de una cuenta de YouTube, formato Netscape
+//     de la extensión "Get cookies.txt LOCALLY"), o la variable MAREA_YT_COOKIE con el encabezado.
+//   - MAREA_YT_PROXY=http://usuario:clave@host:puerto para salir a YouTube por otra IP.
+
+const COOKIE_FILE = process.env.MAREA_YT_COOKIES_FILE || path.join(__dirname, '..', 'youtube-cookies.txt');
+
+function readCookie() {
+  if (process.env.MAREA_YT_COOKIE) return process.env.MAREA_YT_COOKIE.trim();
+  let raw;
+  try {
+    raw = fs.readFileSync(COOKIE_FILE, 'utf8');
+  } catch (_e) {
+    return '';
+  }
+  raw = raw.replace(/^﻿/, '').trim();
+  if (!raw) return '';
+  // Formato Netscape (cookies.txt): dominio, flag, ruta, seguro, vence, nombre, valor.
+  if (/\t/.test(raw)) {
+    const pairs = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const l = line.replace(/^#HttpOnly_/, '');
+      if (!l || l.startsWith('#')) continue;
+      const parts = l.split('\t');
+      if (parts.length < 7) continue;
+      if (!/(^|\.)youtube\.com$/i.test(parts[0])) continue;
+      pairs.push(`${parts[5]}=${parts[6].trim()}`);
+    }
+    return pairs.join('; ');
+  }
+  // Encabezado "Cookie: a=b; c=d" pegado tal cual.
+  return raw.replace(/^cookie:\s*/i, '').replace(/\s*\n\s*/g, ' ');
+}
+
+let ytFetch = fetch;
+const PROXY = process.env.MAREA_YT_PROXY || '';
+if (PROXY) {
+  try {
+    const undici = require('undici');
+    const agent = new undici.ProxyAgent(PROXY);
+    ytFetch = (input, init = {}) => {
+      // youtubei.js a veces manda un Request en lugar de una URL.
+      if (input && typeof input === 'object' && 'url' in input && !(input instanceof URL)) {
+        const r = input;
+        init = { method: r.method, headers: r.headers, body: r.body, duplex: r.body ? 'half' : undefined, ...init };
+        input = r.url;
+      }
+      return undici.fetch(input, { ...init, dispatcher: agent });
+    };
+    console.log('[música] Saliendo a YouTube por el proxy configurado.');
+  } catch (e) {
+    console.error('[música] MAREA_YT_PROXY no es válido:', e.message);
+  }
+}
 
 let ytLib = null;
 let ytPromise = null;
 let ytCreatedAt = 0;
+let ytHasCookie = false;
 const YT_TTL = 6 * 60 * 60 * 1000; // el reproductor de YouTube cambia: se renueva cada 6 h
 
 async function lib() {
@@ -34,7 +93,17 @@ async function yt(fresh = false) {
   if (fresh || !ytPromise || Date.now() - ytCreatedAt > YT_TTL) {
     ytCreatedAt = Date.now();
     ytPromise = lib()
-      .then((m) => m.Innertube.create({ retrieve_player: true, lang: 'es', location: 'MX' }))
+      .then((m) => {
+        const cookie = readCookie();
+        ytHasCookie = !!cookie;
+        return m.Innertube.create({
+          retrieve_player: true,
+          lang: 'es',
+          location: 'MX',
+          fetch: ytFetch,
+          ...(cookie ? { cookie } : {}),
+        });
+      })
       .catch((e) => {
         ytPromise = null;
         throw e;
@@ -383,7 +452,9 @@ async function similarToArtists(names) {
 
 // ---------- Audio ----------
 
+// Sin cookies, los clientes de teléfono no piden token. Con cookies, el de TV es el que las acepta.
 const CLIENTS = ['ANDROID_VR', 'IOS', 'YTMUSIC', 'TV', 'WEB_EMBEDDED'];
+const CLIENTS_COOKIE = ['TV', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'ANDROID_VR', 'IOS', 'YTMUSIC', 'MWEB', 'WEB'];
 const streams = ttlCache(400, 4 * 60 * 60 * 1000);
 let goodClient = null;
 
@@ -391,7 +462,7 @@ async function probe(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: ctrl.signal });
+    const r = await ytFetch(url, { headers: { Range: 'bytes=0-1' }, signal: ctrl.signal });
     try {
       await r.body?.cancel();
     } catch (_e) {
@@ -412,7 +483,8 @@ async function streamFor(id, { fresh = false } = {}) {
     if (hit) return hit;
   }
   const y = await yt(fresh);
-  const order = goodClient ? [goodClient, ...CLIENTS.filter((c) => c !== goodClient)] : CLIENTS;
+  const base = ytHasCookie ? CLIENTS_COOKIE : CLIENTS;
+  const order = goodClient && base.includes(goodClient) ? [goodClient, ...base.filter((c) => c !== goodClient)] : base;
   const errors = [];
   for (const client of order) {
     try {
@@ -454,7 +526,7 @@ async function streamFor(id, { fresh = false } = {}) {
 
 async function lengthOf(s) {
   if (s.length) return s.length;
-  const r = await fetch(s.url, { method: 'HEAD' }).catch(() => null);
+  const r = await ytFetch(s.url, { method: 'HEAD' }).catch(() => null);
   s.length = Number(r?.headers.get('content-length')) || 0;
   return s.length;
 }
@@ -504,7 +576,7 @@ async function pipeAudio(id, req, res) {
     const to = Math.min(end, pos + CHUNK - 1);
     let r;
     try {
-      r = await fetch(s.url, { headers: { Range: `bytes=${pos}-${to}` }, signal: ctrl.signal });
+      r = await ytFetch(s.url, { headers: { Range: `bytes=${pos}-${to}` }, signal: ctrl.signal });
     } catch (_e) {
       break;
     }
@@ -530,17 +602,23 @@ async function pipeAudio(id, req, res) {
 
 /** Revisión rápida para saber si el servidor puede sacar música (página /v1/music/diag). */
 async function diag() {
-  const out = { node: process.version, search: false, stream: false };
+  const out = { node: process.version, search: false, stream: false, cookies: !!readCookie(), proxy: !!PROXY };
   try {
     const r = await videoSearch('Bad Bunny Monaco');
     out.search = r.length > 0;
     const id = r[0]?.track.id || '_PJvpq8uOZM';
+    goodClient = null;
     const s = await streamFor(id, { fresh: true });
     out.stream = true;
     out.client = s.client;
   } catch (e) {
     out.error = e.message;
     if (e.details) out.details = e.details;
+    if ((e.details || []).some((x) => /LOGIN_REQUIRED/.test(x))) {
+      out.fix = out.cookies
+        ? 'YouTube sigue pidiendo iniciar sesión: las cookies vencieron o no son válidas. Vuelve a exportarlas.'
+        : 'YouTube bloquea la IP del servidor. Sube youtube-cookies.txt (cookies de una cuenta de YouTube) junto a index.js y reinicia.';
+    }
   }
   return out;
 }

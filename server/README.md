@@ -157,11 +157,26 @@ enlace a la IP del servidor, **el audio pasa por tu servidor**: cuenta ~4 MB por
 `"stream": true`, todo funciona. Si `stream` es `false`, YouTube está bloqueando la IP de tu servidor
 (pasa con algunos hostings); el detalle dice qué respondió cada cliente.
 
+### Si sale `LOGIN_REQUIRED` (YouTube bloquea la IP del hosting)
+
+Muchos hostings tienen IPs que YouTube marca como "robot". Se arregla con las cookies de una cuenta
+de YouTube (**usa una cuenta de repuesto**, no la personal):
+
+1. En la computadora, abre Chrome en modo incógnito, entra a youtube.com e inicia sesión con esa cuenta.
+2. Con la extensión **Get cookies.txt LOCALLY**, exporta las cookies de youtube.com.
+3. Cierra esa ventana de incógnito **sin cerrar sesión** (si cierras sesión, las cookies dejan de servir).
+4. Sube el archivo como `youtube-cookies.txt` a `/home/container` (junto a `index.js`) y reinicia.
+5. Abre `/v1/music/diag`: debe decir `"cookies": true` y `"stream": true`.
+
+Otra opción es salir a YouTube por otra IP con `MAREA_YT_PROXY=http://usuario:clave@host:puerto`.
+
 ### Ajustes (variables del panel)
 
 | Variable | Qué hace |
 |----------|----------|
 | `MAREA_WEB_FREE=1` | Abre la web también al plan gratis. Por defecto es solo para cuentas **Premium** (la web no tiene anuncios). |
+| `MAREA_YT_PROXY` | Proxy HTTP para hablar con YouTube (si la IP del hosting está bloqueada). |
+| `MAREA_YT_COOKIE` | Cookies de YouTube como encabezado, en lugar del archivo `youtube-cookies.txt`. |
 | `MAREA_CHART_PLAYLIST` | Id de la playlist de Deezer para "Lo más sonado" (por defecto `1111142361`, Top México). |
 
 Requisitos: Node 18 o más nuevo (recomendado 20+) y HTTPS (Safari no instala la app sin HTTPS).
