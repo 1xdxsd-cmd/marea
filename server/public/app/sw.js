@@ -1,6 +1,6 @@
 /* Service worker de Marea web: guarda la app para que abra al instante y sin parpadeos.
-   Nunca guarda la API ni el audio (eso siempre va al servidor). */
-const VERSION = 'marea-web-1';
+   No toca la API ni las descargas de música (esas viven en su propia caché, marea-audio-*). */
+const VERSION = 'marea-web-2';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('marea-web-') && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

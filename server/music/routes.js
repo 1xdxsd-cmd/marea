@@ -170,6 +170,17 @@ module.exports = function musicRouter({ d, bearer, rateLimit }) {
     })
   );
 
+  // Baja por adelantado la siguiente canción de la fila.
+  router.post(
+    '/prefetch/:id',
+    limitSearch,
+    handle(async (req, res) => {
+      member(req);
+      engine.prefetchAudio(String(req.params.id));
+      res.json({ ok: true });
+    })
+  );
+
   // Audio: /v1/music/stream/ID?k=LLAVE
   const audio = handle(async (req, res) => {
     const userId = checkKey(req.query.k);

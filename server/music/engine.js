@@ -533,8 +533,35 @@ async function lengthOf(s) {
 
 const CHUNK = 1024 * 1024; // YouTube limita la velocidad de rangos grandes: se pide en trozos
 
-/** Sirve el audio con soporte de Range (Safari lo exige) pidiéndolo a YouTube por trozos. */
+const audioCache = require('./audiocache')({
+  streamFor: (id, o) => streamFor(id, o),
+  ytFetch: (...a) => ytFetch(...a),
+  lengthOf: (s) => lengthOf(s),
+  dir:
+    process.env.MAREA_AUDIO_CACHE ||
+    path.join(path.dirname(process.env.MAREA_DB || path.join(__dirname, '..', 'marea.db')), 'audio-cache'),
+  limitMb: process.env.MAREA_AUDIO_CACHE_MB,
+});
+
+/** Entrega el audio desde la caché del servidor; si algo falla, lo pide directo a YouTube. */
 async function pipeAudio(id, req, res) {
+  if (!/^[\w-]{11}$/.test(id)) throw Object.assign(new Error('Id no válido'), { status: 400 });
+  try {
+    return await audioCache.serve(id, req, res);
+  } catch (e) {
+    if (res.headersSent) return res.end();
+    console.error('[música] caché de audio:', e.message);
+  }
+  return pipeDirect(id, req, res);
+}
+
+function prefetchAudio(id) {
+  if (!/^[\w-]{11}$/.test(id)) return;
+  audioCache.prefetch(id).catch(() => {});
+}
+
+/** Sirve el audio con soporte de Range (Safari lo exige) pidiéndolo a YouTube por trozos. */
+async function pipeDirect(id, req, res) {
   let s = await streamFor(id);
   const total = await lengthOf(s);
   if (!total) throw Object.assign(new Error('Audio sin tamaño'), { status: 502 });
@@ -634,6 +661,7 @@ module.exports = {
   similarToArtists,
   artistByName: dzArtistByName,
   pipeAudio,
+  prefetchAudio,
   streamFor,
   diag,
 };

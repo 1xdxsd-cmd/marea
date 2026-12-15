@@ -157,6 +157,16 @@ enlace a la IP del servidor, **el audio pasa por tu servidor**: cuenta ~4 MB por
 `"stream": true`, todo funciona. Si `stream` es `false`, YouTube está bloqueando la IP de tu servidor
 (pasa con algunos hostings); el detalle dice qué respondió cada cliente.
 
+### Caché de audio y descargas
+
+Para que las canciones empiecen rápido y no se corten, el servidor baja cada canción completa a la
+carpeta `audio-cache/` (junto a `marea.db`) con varias descargas en paralelo, y adelanta la siguiente
+de la fila. Las que nadie escucha se borran solas al pasar de **1500 MB**
+(cámbialo con `MAREA_AUDIO_CACHE_MB`; revisa el límite de disco de tu servidor en el panel).
+
+En la web, cada canción o playlist se puede **descargar** (••• → Descargar, o el botón de la playlist)
+para escucharla sin internet, con su letra. Se guardan en el teléfono, en Biblioteca → Descargas.
+
 ### Si sale `LOGIN_REQUIRED` (YouTube bloquea la IP del hosting)
 
 Muchos hostings tienen IPs que YouTube marca como "robot". Se arregla con las cookies de una cuenta
@@ -177,6 +187,7 @@ Otra opción es salir a YouTube por otra IP con `MAREA_YT_PROXY=http://usuario:c
 | `MAREA_WEB_FREE=1` | Abre la web también al plan gratis. Por defecto es solo para cuentas **Premium** (la web no tiene anuncios). |
 | `MAREA_YT_PROXY` | Proxy HTTP para hablar con YouTube (si la IP del hosting está bloqueada). |
 | `MAREA_YT_COOKIE` | Cookies de YouTube como encabezado, en lugar del archivo `youtube-cookies.txt`. |
+| `MAREA_AUDIO_CACHE_MB` | Espacio máximo para la caché de audio del servidor (1500 por defecto). |
 | `MAREA_CHART_PLAYLIST` | Id de la playlist de Deezer para "Lo más sonado" (por defecto `1111142361`, Top México). |
 
 Requisitos: Node 18 o más nuevo (recomendado 20+) y HTTPS (Safari no instala la app sin HTTPS).

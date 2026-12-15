@@ -350,6 +350,167 @@
       .map(([k]) => display.get(k));
   }
 
+  // ================= Descargas (para escuchar sin internet) =================
+  // El audio se guarda en el teléfono (Cache Storage) junto con su letra. Al reproducir una
+  // canción descargada no se usa internet.
+  const DL_CACHE = 'marea-audio-v1';
+  let downloads = store.get('downloads', {}); // id -> canción (formato del respaldo) + size
+  const dlQueue = [];
+  const dlProgress = new Map(); // id -> porcentaje
+  let dlBusy = false;
+  const blobUrls = new Map();
+  const isDownloaded = (id) => !!id && !!downloads[id];
+  const mb = (bytes) => `${(bytes / 1048576).toFixed(bytes > 104857600 ? 0 : 1)} MB`;
+
+  function paintDl(id) {
+    for (const el of $$(`[data-dl="${CSS.escape(id)}"]`)) {
+      const p = dlProgress.get(id);
+      el.innerHTML = p != null ? `<em>${p}%</em>` : isDownloaded(id) ? icon('dl-ok') : '';
+    }
+  }
+  const dlBadge = (t) => {
+    if (!t?.id) return '';
+    const p = dlProgress.get(t.id);
+    return `<span class="dl" data-dl="${esc(t.id)}">${p != null ? `<em>${p}%</em>` : isDownloaded(t.id) ? icon('dl-ok') : ''}</span>`;
+  };
+
+  async function downloadTracks(tracks) {
+    if (!('caches' in window)) return toast('Este navegador no permite descargas');
+    if (!navigator.onLine) return toast('Necesitas internet para descargar');
+    let added = 0;
+    for (const t of tracks) {
+      if (!t) continue;
+      if (!t.id) {
+        try {
+          await ensureId(t);
+        } catch (_e) {
+          continue;
+        }
+      }
+      if (isDownloaded(t.id) || dlProgress.has(t.id)) continue;
+      dlQueue.push({ ...t });
+      dlProgress.set(t.id, 0);
+      paintDl(t.id);
+      added++;
+    }
+    if (!added) return toast(tracks.length > 1 ? 'Ya están descargadas' : 'Ya está descargada');
+    navigator.storage?.persist?.().catch(() => {});
+    toast(added === 1 ? 'Descargando…' : `Descargando ${added} canciones…`);
+    runDownloads();
+  }
+
+  async function runDownloads() {
+    if (dlBusy) return;
+    dlBusy = true;
+    let ok = 0;
+    while (dlQueue.length) {
+      const t = dlQueue.shift();
+      try {
+        await downloadOne(t);
+        ok++;
+      } catch (e) {
+        dlProgress.delete(t.id);
+        paintDl(t.id);
+        toast(`No se pudo descargar “${t.title}”`);
+      }
+    }
+    dlBusy = false;
+    if (ok) toast(ok === 1 ? 'Descarga lista: ya suena sin internet' : `${ok} canciones listas sin internet`);
+    refreshTop();
+  }
+
+  async function downloadOne(t) {
+    await ensureStreamKey();
+    const r = await fetch(streamUrl(t.id));
+    if (!r.ok || !r.body) throw new Error('descarga');
+    const total = Number(r.headers.get('content-length')) || 0;
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0;
+    let lastPaint = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (total && Date.now() - lastPaint > 250) {
+        lastPaint = Date.now();
+        dlProgress.set(t.id, Math.min(99, Math.round((got / total) * 100)));
+        paintDl(t.id);
+      }
+    }
+    if (total && got !== total) throw new Error('incompleta');
+    const blob = new Blob(chunks, { type: r.headers.get('content-type') || 'audio/mp4' });
+    const c = await caches.open(DL_CACHE);
+    await c.put(`/offline/${t.id}`, new Response(blob, { headers: { 'Content-Type': blob.type } }));
+    // La letra también, para cantar sin internet.
+    try {
+      const l = await api(`/v1/music/lyrics?${qs({ title: t.title, artist: t.artist, duration: t.duration || 0 })}`);
+      await c.put(`/offline-lyrics/${t.id}`, new Response(JSON.stringify(l.lyrics || null), { headers: { 'Content-Type': 'application/json' } }));
+    } catch (_e) {
+      /* sin letra */
+    }
+    downloads[t.id] = { ...toBackup(t), size: blob.size, at: Date.now() };
+    store.set('downloads', downloads);
+    dlProgress.delete(t.id);
+    paintDl(t.id);
+  }
+
+  async function removeDownload(id) {
+    try {
+      const c = await caches.open(DL_CACHE);
+      await c.delete(`/offline/${id}`);
+      await c.delete(`/offline-lyrics/${id}`);
+    } catch (_e) {
+      /* nada */
+    }
+    delete downloads[id];
+    store.set('downloads', downloads);
+    const u = blobUrls.get(id);
+    if (u && audio.src !== u) {
+      URL.revokeObjectURL(u);
+      blobUrls.delete(id);
+    }
+    paintDl(id);
+  }
+
+  async function offlineUrl(id) {
+    if (blobUrls.has(id)) return blobUrls.get(id);
+    try {
+      const r = await (await caches.open(DL_CACHE)).match(`/offline/${id}`);
+      if (!r) {
+        // El sistema borró el archivo: se quita de la lista.
+        delete downloads[id];
+        store.set('downloads', downloads);
+        return null;
+      }
+      const url = URL.createObjectURL(await r.blob());
+      blobUrls.set(id, url);
+      // Solo se guardan en memoria unas pocas a la vez.
+      for (const [k, u] of blobUrls) {
+        if (blobUrls.size <= 4) break;
+        if (u === audio.src || k === id) continue;
+        URL.revokeObjectURL(u);
+        blobUrls.delete(k);
+      }
+      return url;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  async function offlineLyrics(id) {
+    try {
+      const r = await (await caches.open(DL_CACHE)).match(`/offline-lyrics/${id}`);
+      return r ? await r.json() : undefined;
+    } catch (_e) {
+      return undefined;
+    }
+  }
+
+  addEventListener('offline', () => toast('Sin conexión: suenan tus descargas'));
+  addEventListener('online', () => toast('De vuelta en línea'));
+
   // ================= Reproductor =================
   const audio = $('#audio');
   const player = {
@@ -400,7 +561,32 @@
     const t = player.current;
     renderNowPlaying();
     $('#pPlay').classList.add('loading');
+    resumeTries = 0;
+    clearTimeout(stallTimer);
     try {
+      // Descargada: suena desde el teléfono, sin internet.
+      if (isDownloaded(t.id)) {
+        const url = await offlineUrl(t.id);
+        if (token !== loadToken) return;
+        if (url) {
+          audio.src = url;
+          if (autoplay) await audio.play().catch((e) => {
+            if (e.name === 'NotAllowedError') setPaused(true);
+            else throw e;
+          });
+          failures = 0;
+          loadLyrics(t);
+          prepareNext();
+          return;
+        }
+      }
+      if (!navigator.onLine) {
+        const j = player.queue.findIndex((x, k) => k > index && isDownloaded(x.id));
+        $('#pPlay').classList.remove('loading');
+        if (j > 0) return load(j, autoplay);
+        setPaused(true);
+        return toast('Sin conexión: esta canción no está descargada');
+      }
       // Si ya hay llave y id, el audio arranca dentro del mismo toque (iOS lo exige).
       if (!(t.id && streamKey && streamKey.expiresAt - Date.now() > 3600e3)) {
         await Promise.all([ensureId(t), ensureStreamKey()]);
@@ -430,7 +616,13 @@
   /** Busca el id de la siguiente y alarga la radio cuando quedan pocas. */
   async function prepareNext() {
     const nxt = player.queue[player.index + 1];
-    if (nxt && !nxt.id) ensureId(nxt).catch(() => {});
+    if (nxt && navigator.onLine) {
+      (async () => {
+        await ensureId(nxt);
+        // El servidor la deja lista en su disco para que empiece al instante.
+        if (!isDownloaded(nxt.id)) await api(`/v1/music/prefetch/${encodeURIComponent(nxt.id)}`, { method: 'POST' });
+      })().catch(() => {});
+    }
     if (player.queue.length - player.index <= 3) extendRadio();
   }
 
@@ -500,16 +692,48 @@
     $$('.row.playing').forEach((r) => r.classList.toggle('paused', p));
   }
 
+  // Si la red se atora, se vuelve a pedir el audio desde el mismo segundo (sin saltar la canción).
+  let stallTimer = null;
+  let resumeTries = 0;
+  function resumeStream() {
+    const t = player.current;
+    if (!t?.id || !navigator.onLine || audio.src.startsWith('blob:') || resumeTries >= 3) return false;
+    resumeTries++;
+    const pos = audio.currentTime;
+    audio.src = `${streamUrl(t.id)}&r=${Date.now()}`;
+    audio.addEventListener(
+      'loadedmetadata',
+      () => {
+        try {
+          audio.currentTime = pos;
+        } catch (_e) {
+          /* nada */
+        }
+        audio.play().catch(() => {});
+      },
+      { once: true }
+    );
+    return true;
+  }
   audio.addEventListener('playing', () => {
     $('#pPlay').classList.remove('loading');
+    clearTimeout(stallTimer);
     setPaused(false);
   });
-  audio.addEventListener('waiting', () => $('#pPlay').classList.add('loading'));
+  audio.addEventListener('waiting', () => {
+    $('#pPlay').classList.add('loading');
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      if (!audio.paused && audio.readyState < 3) resumeStream();
+    }, 8000);
+  });
   audio.addEventListener('pause', () => setPaused(true));
   audio.addEventListener('ended', () => next(true));
   audio.addEventListener('error', () => {
-    if (!audio.src || !player.current) return;
+    if (!audio.src || !player.current || audio.src.startsWith('data:')) return;
     $('#pPlay').classList.remove('loading');
+    // A media canción: se reanuda en el mismo punto antes de rendirse.
+    if (audio.currentTime > 1 && resumeStream()) return;
     // La llave pudo vencer: se renueva una vez.
     if (streamKey && streamKey.expiresAt < Date.now() + 3600e3) {
       streamKey = null;
@@ -865,6 +1089,14 @@
     lastActive = -2;
     const box = $('#lyrics');
     box.innerHTML = '<div class="ly-msg">Buscando la letra…</div>';
+    if (isDownloaded(t.id)) {
+      const saved = await offlineLyrics(t.id);
+      if (lyricsFor !== k) return;
+      if (saved !== undefined && (saved || !navigator.onLine)) {
+        lyrics = saved;
+        return renderLyrics();
+      }
+    }
     try {
       const r = await api(`/v1/music/lyrics?${qs({ title: t.title, artist: t.artist, duration: Math.round(audio.duration || t.duration || 0) })}`);
       if (lyricsFor !== k) return;
@@ -1114,7 +1346,7 @@
     return `<div class="row press${playing ? ' playing' : ''}${playing && audio.paused ? ' paused' : ''}" role="button" tabindex="0" data-list="${listId}" data-i="${i}" data-key="${esc(key(t))}">
       ${numbered ? `<span class="num">${i + 1}</span>` : ''}
       <img class="thumb" loading="lazy" src="${esc(t.thumb)}" alt="">
-      <div class="meta"><b>${esc(t.title)}</b><span>${liked ? `<svg class="liked-dot"><use href="#i-heart"/></svg> ` : ''}${esc(t.artist)}</span></div>
+      <div class="meta"><b>${esc(t.title)}</b><span>${dlBadge(t)}${liked ? `<svg class="liked-dot"><use href="#i-heart"/></svg> ` : ''}${esc(t.artist)}</span></div>
       ${playing ? '<span class="eq"><i></i><i></i><i></i></span>' : ''}
       ${noMore ? '' : `<button class="more" aria-label="Opciones">${icon('more')}</button>`}
     </div>`;
@@ -1195,6 +1427,7 @@
       ['radio', 'radio', 'Radio de esta canción'],
       ['aradio', 'radio', `Radio de ${primary(t.artist)}`],
       ['artist', 'user', 'Ver artista'],
+      isDownloaded(t.id) ? ['undl', 'dl-ok', 'Quitar descarga'] : ['dl', 'dl', 'Descargar para escuchar sin internet'],
     ];
     if (playlist && playlist !== LIKED) opts.push(['remove', 'x', 'Quitar de esta playlist', 'danger']);
     if (queueIndex != null && queueIndex !== player.index) opts.push(['dequeue', 'x', 'Quitar de la fila', 'danger']);
@@ -1212,6 +1445,13 @@
         }
         if (act === 'radio') startSongRadio(t);
         if (act === 'aradio') startArtistRadio({ name: primary(t.artist) });
+        if (act === 'dl') downloadTracks([t]);
+        if (act === 'undl') {
+          removeDownload(t.id).then(() => {
+            toast('Descarga borrada');
+            refreshTop();
+          });
+        }
         if (act === 'artist') {
           closePlayer();
           pushArtist({ name: primary(t.artist) });
@@ -1595,6 +1835,10 @@
     v.innerHTML = `
       <div class="top"><h1>Biblioteca</h1><button class="avatar press" id="acct2">${esc(((session?.user?.name || 'M')[0] || 'M').toUpperCase())}</button></div>
       <button class="lib-tile press reveal" id="libLikes"><span class="icon likes">${icon('heart')}</span><div><b>Me gusta</b><span>${plural(liked.tracks.length, 'canción', 'canciones')}</span></div></button>
+      <button class="lib-tile press reveal" style="--i:1" id="libDl"><span class="icon dls">${icon('dl')}</span><div><b>Descargas</b><span>${(() => {
+        const list = Object.values(downloads);
+        return list.length ? `${plural(list.length, 'canción', 'canciones')} · ${mb(list.reduce((a, x) => a + (x.size || 0), 0))} · sin internet` : 'Escucha sin internet';
+      })()}</span></div></button>
       <button class="lib-tile press reveal" style="--i:1" id="libHist"><span class="icon hist">${icon('repeat')}</span><div><b>Historial</b><span>${plural(history.length, 'escuchada', 'escuchadas')}</span></div></button>
       ${own
         .map(
@@ -1607,6 +1851,7 @@
     $('#acct2', v).onclick = accountSheet;
     $('#libLikes', v).onclick = () => pushPlaylist(LIKED);
     $('#libHist', v).onclick = pushHistory;
+    $('#libDl', v).onclick = pushDownloads;
     $('#libNew', v).onclick = () => newPlaylistSheet(null);
     $$('[data-pl]', v).forEach((b) => (b.onclick = () => pushPlaylist(b.dataset.pl)));
   }
@@ -1630,11 +1875,13 @@
         <div class="actions" style="justify-content:center">
           <button class="btn primary" id="pa">${icon('play')}Reproducir</button>
           <button class="btn" id="sh">${icon('shuffle')}Aleatorio</button>
+          <button class="btn round" id="plDl" aria-label="Descargar todo">${icon(tracks.length && tracks.every((t) => isDownloaded(t.id)) ? 'dl-ok' : 'dl')}</button>
           ${isLikes ? '' : `<button class="btn round" id="plMore" aria-label="Más">${icon('more')}</button>`}
         </div>
         ${tracks.length ? listHtml(tracks, p.name, { playlist: p.name }) : `<div class="empty">${icon(isLikes ? 'heart-o' : 'library')}<b>${isLikes ? 'Todavía no hay Me gusta' : 'Playlist vacía'}</b>${isLikes ? 'Toca el corazón en cualquier canción.' : 'Agrega canciones desde el menú de cada una.'}</div>`}`;
       $('#pa', c).onclick = () => playList(tracks, 0, p.name);
       $('#sh', c).onclick = () => playList(tracks, 0, p.name, { shuffle: true });
+      $('#plDl', c).onclick = () => (tracks.length ? downloadTracks(tracks) : toast('La playlist está vacía'));
       $('#plMore', c)?.addEventListener('click', () =>
         openSheet(`<h3>${esc(p.name)}</h3><button class="opt danger" data-act="del">${icon('x')}Borrar playlist</button>`, (act) => {
           if (act !== 'del') return;
@@ -1654,6 +1901,39 @@
       stacks[tab].pop();
       stacks[tab][stacks[tab].length - 1].classList.remove('pushed');
       pushPlaylist(name);
+    };
+  }
+
+  function pushDownloads() {
+    const v = pushView((c) => {
+      const list = Object.values(downloads).sort((a, b) => (b.at || 0) - (a.at || 0));
+      const tracks = list.map(fromBackup);
+      const size = list.reduce((a, x) => a + (x.size || 0), 0);
+      c.innerHTML = `
+        <div class="pl-head reveal"><div class="pl-cover" style="background:linear-gradient(135deg,#3ccf91,#1e90f0);color:#06121b">${icon('dl')}</div>
+        <h1>Descargas</h1><small>${plural(tracks.length, 'canción', 'canciones')} · ${mb(size)} en este teléfono</small></div>
+        <div class="actions" style="justify-content:center">
+          <button class="btn primary" id="pa" ${tracks.length ? '' : 'disabled'}>${icon('play')}Reproducir</button>
+          <button class="btn" id="sh" ${tracks.length ? '' : 'disabled'}>${icon('shuffle')}Aleatorio</button>
+          ${tracks.length ? `<button class="btn round" id="dlMore" aria-label="Más">${icon('more')}</button>` : ''}
+        </div>
+        ${tracks.length ? listHtml(tracks, 'Descargas') : `<div class="empty">${icon('dl')}<b>Nada descargado todavía</b>En cualquier canción toca ••• y “Descargar”, o descarga una playlist completa.</div>`}`;
+      $('#pa', c).onclick = () => tracks.length && playList(tracks, 0, 'Descargas');
+      $('#sh', c).onclick = () => tracks.length && playList(tracks, 0, 'Descargas', { shuffle: true });
+      $('#dlMore', c)?.addEventListener('click', () =>
+        openSheet(`<h3>Descargas</h3><button class="opt danger" data-act="all">${icon('x')}Borrar todas las descargas</button>`, async (act) => {
+          if (act !== 'all') return;
+          for (const id of Object.keys(downloads)) await removeDownload(id);
+          toast('Descargas borradas');
+          refreshTop();
+        })
+      );
+    }, 'Descargas');
+    v._refresh = () => {
+      v.remove();
+      stacks[tab].pop();
+      stacks[tab][stacks[tab].length - 1].classList.remove('pushed');
+      pushDownloads();
     };
   }
 
@@ -1835,7 +2115,9 @@
       audio.removeAttribute('src');
       session = null;
       streamKey = null;
-      for (const k of ['session', 'streamKey', 'library', 'history', 'tombstones', 'remotePrefs']) store.del(k);
+      for (const k of ['session', 'streamKey', 'library', 'history', 'tombstones', 'remotePrefs', 'downloads']) store.del(k);
+      downloads = {};
+      window.caches?.delete(DL_CACHE).catch(() => {});
       library = { playlists: [] };
       history = [];
       tombstones = {};

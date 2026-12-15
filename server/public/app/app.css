@@ -559,3 +559,13 @@ h1, h2, h3 { margin: 0; font-family: 'Bricolage Grotesque', Figtree, sans-serif;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Descargas */
+.dl { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: #3ccf91; }
+.dl:empty { display: none; }
+.dl svg { width: 14px; height: 14px; }
+.dl em { font-style: normal; font-size: 11px; font-weight: 800; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+.lib-tile .icon.dls { background: linear-gradient(135deg, #3ccf91, #1e90f0); color: #06121b; }
+.btn[disabled] { opacity: .4; }
+.row .meta .dl { display: inline-flex; color: #3ccf91; }
+.row .meta .dl:empty { display: none; }
