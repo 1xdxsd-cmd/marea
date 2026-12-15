@@ -567,7 +567,7 @@ const host = process.env.HOST || (process.env.SERVER_PORT ? '0.0.0.0' : '127.0.0
 if (!require('fs').existsSync(path.join(adminDir, 'index.html'))) {
   console.error(`AVISO: falta ${path.join(adminDir, 'index.html')}. Sube la carpeta public/ completa junto a server.js.`);
 }
-app.listen(port, host, () => {
+const httpServer = app.listen(port, host, () => {
   console.log(`Servidor de acceso de Marea en http://${host}:${port}`);
   console.log(`Web de administración: /admin`);
   const code = ensureSetupCode();
@@ -576,6 +576,9 @@ app.listen(port, host, () => {
   }
   console.log('Escribe "help" en esta consola para ver los comandos de administración.');
 });
+
+// Marea Casa: la PC de tu casa se conecta aquí para sacar el audio de YouTube con tu IP de casa.
+require('./music/relay').attach(httpServer);
 
 // La consola sigue funcionando: invite 1 "Mamá", list, revoke 2...
 const rl = readline.createInterface({ input: process.stdin });

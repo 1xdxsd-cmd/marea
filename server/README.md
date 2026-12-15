@@ -167,6 +167,15 @@ de la fila. Las que nadie escucha se borran solas al pasar de **1500 MB**
 En la web, cada canción o playlist se puede **descargar** (••• → Descargar, o el botón de la playlist)
 para escucharla sin internet, con su letra. Se guardan en el teléfono, en Biblioteca → Descargas.
 
+### Marea Casa (audio por el internet de tu casa)
+
+Si YouTube no entrega canciones completas a la IP del hosting, una PC de tu casa que esté siempre
+prendida puede hacer de puente: corre **Marea Casa** (carpeta `casa/` del repositorio), que se conecta
+a este servidor por WebSocket en `/v1/relay` (no hay que abrir puertos). Mientras esté conectada, todo
+lo de YouTube sale por la IP de casa. La clave se muestra en la consola al arrancar
+("Clave de Marea Casa…") y se guarda en `marea-casa.key` (o defínela con `MAREA_RELAY_KEY`).
+El diagnóstico muestra `"casa": {"connected": true}`. La PC solo acepta pedir cosas a YouTube/Google.
+
 ### Si sale `LOGIN_REQUIRED` (YouTube bloquea la IP del hosting)
 
 Muchos hostings tienen IPs que YouTube marca como "robot". Se arregla con las cookies de una cuenta

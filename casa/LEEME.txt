@@ -1,0 +1,15 @@
+MAREA CASA
+==========
+Deja que tu servidor de Marea saque el audio de YouTube usando el internet de tu casa
+(YouTube bloquea las IPs de los hostings). No hace falta abrir puertos en el router.
+
+1. Instala Node.js (versión LTS) desde https://nodejs.org  (siguiente, siguiente, listo).
+2. Abre "Iniciar Marea Casa.bat".
+   - Te pide la dirección del servidor: https://marea.ventasthalia.com
+   - Te pide la clave: sale en la consola de tu servidor (Pterodactyl) al arrancar, en la línea
+     "Clave de Marea Casa (para la PC de tu casa): ..."
+   Debe decir "Conectado a tu servidor". Deja esa ventana abierta (puedes minimizarla).
+3. Para que arranque sola al prender la PC: abre una vez "Arrancar con Windows.bat".
+
+Para cambiar la dirección o la clave, borra marea-casa.json y vuelve a abrir "Iniciar Marea Casa.bat".
+Revisión: https://marea.ventasthalia.com/v1/music/diag  ("casa": {"connected": true} y "stream": true).

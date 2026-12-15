@@ -43,13 +43,13 @@ function readCookie() {
   return raw.replace(/^cookie:\s*/i, '').replace(/\s*\n\s*/g, ' ');
 }
 
-let ytFetch = fetch;
+let baseFetch = fetch;
 const PROXY = process.env.MAREA_YT_PROXY || '';
 if (PROXY) {
   try {
     const undici = require('undici');
     const agent = new undici.ProxyAgent(PROXY);
-    ytFetch = (input, init = {}) => {
+    baseFetch = (input, init = {}) => {
       // youtubei.js a veces manda un Request en lugar de una URL.
       if (input && typeof input === 'object' && 'url' in input && !(input instanceof URL)) {
         const r = input;
@@ -63,6 +63,10 @@ if (PROXY) {
     console.error('[música] MAREA_YT_PROXY no es válido:', e.message);
   }
 }
+
+// Si la PC de casa (Marea Casa) está conectada, todo lo de YouTube sale por ella.
+const relay = require('./relay');
+const ytFetch = (input, init) => (relay.connected() ? relay.relayFetch(input, init) : baseFetch(input, init));
 
 let ytLib = null;
 let ytPromise = null;
@@ -519,7 +523,7 @@ async function streamFor(id, { fresh = false } = {}) {
     if (hit) return hit;
   }
   await yt(fresh);
-  const base = ytHasCookie ? CLIENTS_COOKIE : CLIENTS;
+  const base = relay.connected() || !ytHasCookie ? CLIENTS : CLIENTS_COOKIE;
   const order = goodClient && base.includes(goodClient) ? [goodClient, ...base.filter((c) => c !== goodClient)] : base;
   const errors = [];
   for (const client of order) {
@@ -671,7 +675,7 @@ async function pipeDirect(id, req, res) {
 async function diagClients(id) {
   await yt();
   const out = {};
-  for (const client of ytHasCookie ? CLIENTS_COOKIE : CLIENTS) {
+  for (const client of relay.connected() || !ytHasCookie ? CLIENTS : CLIENTS_COOKIE) {
     try {
       const y = await ytFor(client);
       const info = await y.getBasicInfo(id, { client });
@@ -695,7 +699,7 @@ async function diagClients(id) {
 
 /** Revisión rápida para saber si el servidor puede sacar música (página /v1/music/diag). */
 async function diag({ all = false } = {}) {
-  const out = { node: process.version, search: false, stream: false, cookies: !!readCookie(), proxy: !!PROXY };
+  const out = { node: process.version, search: false, stream: false, cookies: !!readCookie(), proxy: !!PROXY, casa: relay.status() };
   let id = '_PJvpq8uOZM';
   try {
     const r = await videoSearch('Bad Bunny Monaco');
