@@ -457,7 +457,7 @@ const CLIENTS = ['ANDROID_VR', 'IOS', 'YTMUSIC', 'TV', 'WEB_EMBEDDED'];
 const CLIENTS_COOKIE = ['YTMUSIC', 'TV', 'ANDROID_VR', 'IOS', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'MWEB', 'WEB'];
 const streams = ttlCache(400, 4 * 60 * 60 * 1000);
 // El método que funcionó se recuerda aunque el servidor se reinicie, para no probar los demás.
-const CLIENT_FILE = path.join(path.dirname(process.env.MAREA_DB || path.join(__dirname, '..', 'marea.db')), 'marea-yt-client.txt');
+const CLIENT_FILE = path.join(path.dirname(process.env.MAREA_DB || path.join(__dirname, '..', 'marea.db')), 'marea-yt-client-v2.txt');
 let goodClient = null;
 try {
   goodClient = fs.readFileSync(CLIENT_FILE, 'utf8').trim() || null;
@@ -470,11 +470,16 @@ function rememberClient(client) {
   fs.writeFile(CLIENT_FILE, client, () => {});
 }
 
-async function probe(url) {
+/**
+ * ¿YouTube entrega la canción completa con este enlace? Algunos métodos solo dejan bajar el primer
+ * mega (≈ 1 minuto de audio) y luego responden 403, así que se prueba un pedazo de más adelante.
+ */
+async function probe(url, length = 0) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
+  const at = length > 1500000 ? Math.min(length - 2, 3 * 1024 * 1024) : 0;
   try {
-    const r = await ytFetch(url, { headers: { Range: 'bytes=0-1' }, signal: ctrl.signal });
+    const r = await ytFetch(url, { headers: { Range: `bytes=${at}-${at + 1}` }, signal: ctrl.signal });
     try {
       await r.body?.cancel();
     } catch (_e) {
@@ -512,7 +517,7 @@ async function streamFor(id, { fresh = false } = {}) {
       const url = await f.decipher(y.session.player);
       // Con el método que ya sabemos que sirve no hace falta la prueba extra (ahorra una vuelta).
       if (fresh || client !== goodClient) {
-        const status = await probe(url);
+        const status = await probe(url, Number(f.content_length) || 0);
         if (status !== 206 && status !== 200) {
           errors.push(`${client}: YouTube respondió ${status}`);
           continue;
@@ -642,13 +647,39 @@ async function pipeDirect(id, req, res) {
   res.end();
 }
 
+/** Prueba cada método de YouTube con una canción y dice cuáles entregan la canción completa. */
+async function diagClients(id) {
+  const y = await yt();
+  const out = {};
+  for (const client of ytHasCookie ? CLIENTS_COOKIE : CLIENTS) {
+    try {
+      const info = await y.getBasicInfo(id, { client });
+      const f = (info.streaming_data?.adaptive_formats || [])
+        .filter((x) => x.has_audio && !x.has_video && String(x.mime_type).startsWith('audio/mp4'))
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+      if (!f) {
+        out[client] = `sin audio (${info.playability_status?.status || '?'})`;
+        continue;
+      }
+      const url = await f.decipher(y.session.player);
+      const len = Number(f.content_length) || 0;
+      const [first, far] = await Promise.all([probe(url, 0), probe(url, len)]);
+      out[client] = far === 206 || far === 200 ? 'completa' : first === 206 || first === 200 ? `solo el primer minuto (${far})` : `bloqueado (${first})`;
+    } catch (e) {
+      out[client] = String(e.message || e).slice(0, 80);
+    }
+  }
+  return out;
+}
+
 /** Revisión rápida para saber si el servidor puede sacar música (página /v1/music/diag). */
-async function diag() {
+async function diag({ all = false } = {}) {
   const out = { node: process.version, search: false, stream: false, cookies: !!readCookie(), proxy: !!PROXY };
+  let id = '_PJvpq8uOZM';
   try {
     const r = await videoSearch('Bad Bunny Monaco');
     out.search = r.length > 0;
-    const id = r[0]?.track.id || '_PJvpq8uOZM';
+    id = r[0]?.track.id || id;
     streams.delete(id);
     const t0 = Date.now();
     const s = await streamFor(id);
@@ -662,8 +693,11 @@ async function diag() {
       out.fix = out.cookies
         ? 'YouTube sigue pidiendo iniciar sesión: las cookies vencieron o no son válidas. Vuelve a exportarlas.'
         : 'YouTube bloquea la IP del servidor. Sube youtube-cookies.txt (cookies de una cuenta de YouTube) junto a index.js y reinicia.';
+    } else if ((e.details || []).some((x) => /403/.test(x))) {
+      out.fix = 'Desde la IP de este servidor YouTube solo entrega el primer minuto. Usa MAREA_YT_PROXY con un proxy de casa (IP residencial).';
     }
   }
+  if (all) out.clients = await diagClients(id).catch((e) => ({ error: e.message }));
   return out;
 }
 

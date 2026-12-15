@@ -67,7 +67,7 @@ module.exports = function musicRouter({ d, bearer, rateLimit }) {
 
   const limitSearch = rateLimit('music', 240, 10 * 60 * 1000);
 
-  router.get('/diag', rateLimit('diag', 6, 10 * 60 * 1000), handle(async (_req, res) => res.json(await engine.diag())));
+  router.get('/diag', rateLimit('diag', 6, 10 * 60 * 1000), handle(async (req, res) => res.json(await engine.diag({ all: req.query.all === '1' }))));
 
   router.get(
     '/key',
