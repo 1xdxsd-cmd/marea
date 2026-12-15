@@ -117,7 +117,7 @@ async function yt(fresh = false) {
 }
 
 // Los métodos de teléfono (ANDROID_VR, IOS) fallan si llevan cookies: van con una sesión sin ellas.
-const NO_COOKIE_CLIENTS = new Set(['ANDROID_VR', 'IOS']);
+const NO_COOKIE_CLIENTS = new Set(['ANDROID_VR', 'IOS', 'VISIONOS', 'YTSTUDIO_ANDROID']);
 let plainPromise = null;
 let plainCreatedAt = 0;
 async function ytFor(client, fresh = false) {
@@ -476,8 +476,9 @@ async function similarToArtists(names) {
 // ---------- Audio ----------
 
 // Sin cookies, los clientes de teléfono no piden token. Con cookies, el de TV es el que las acepta.
-const CLIENTS = ['ANDROID_VR', 'IOS', 'YTMUSIC', 'TV', 'WEB_EMBEDDED'];
-const CLIENTS_COOKIE = ['YTMUSIC', 'TV', 'ANDROID_VR', 'IOS', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'MWEB', 'WEB'];
+// VISIONOS y TV_SIMPLY: métodos extra que usa Nuvox (github.com/nuvox-project/Nuvox).
+const CLIENTS = ['ANDROID_VR', 'IOS', 'VISIONOS', 'TV_SIMPLY', 'YTMUSIC', 'TV', 'WEB_EMBEDDED'];
+const CLIENTS_COOKIE = ['YTMUSIC', 'TV', 'TV_SIMPLY', 'ANDROID_VR', 'IOS', 'VISIONOS', 'TV_EMBEDDED', 'WEB_EMBEDDED', 'MWEB', 'WEB'];
 const streams = ttlCache(400, 4 * 60 * 60 * 1000);
 // El método que funcionó se recuerda aunque el servidor se reinicie, para no probar los demás.
 const CLIENT_FILE = path.join(path.dirname(process.env.MAREA_DB || path.join(__dirname, '..', 'marea.db')), 'marea-yt-client-v2.txt');
@@ -674,40 +675,55 @@ async function pipeDirect(id, req, res) {
 /** Prueba cada método de YouTube con una canción y dice cuáles entregan la canción completa. */
 async function diagClients(id) {
   await yt();
-  const out = {};
-  for (const client of relay.connected() || !ytHasCookie ? CLIENTS : CLIENTS_COOKIE) {
+  const list = relay.connected() || !ytHasCookie ? CLIENTS : CLIENTS_COOKIE;
+  // Todos al mismo tiempo y con tiempo límite, para que la página no tarde más de un minuto.
+  const one = async (client) => {
     try {
       const y = await ytFor(client);
       const info = await y.getBasicInfo(id, { client });
       const f = (info.streaming_data?.adaptive_formats || [])
         .filter((x) => x.has_audio && !x.has_video && String(x.mime_type).startsWith('audio/mp4'))
         .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-      if (!f) {
-        out[client] = `sin audio (${info.playability_status?.status || '?'})`;
-        continue;
-      }
+      if (!f) return `sin audio (${info.playability_status?.status || '?'})`;
       const url = await f.decipher(y.session.player);
       const len = Number(f.content_length) || 0;
       const [first, far] = await Promise.all([probe(url, 0), probe(url, len)]);
-      out[client] = far === 206 || far === 200 ? 'completa' : first === 206 || first === 200 ? `solo el primer minuto (${far})` : `bloqueado (${first})`;
+      return far === 206 || far === 200 ? 'completa' : first === 206 || first === 200 ? `solo el primer minuto (${far})` : `bloqueado (${first})`;
     } catch (e) {
-      out[client] = String(e.message || e).slice(0, 80);
+      return String(e.message || e).slice(0, 80);
     }
-  }
-  return out;
+  };
+  const limit = (p) => Promise.race([p, new Promise((ok) => setTimeout(() => ok('tardó demasiado'), 40000))]);
+  const results = await Promise.all(list.map((c) => limit(one(c))));
+  return Object.fromEntries(list.map((c, i) => [c, results[i]]));
 }
 
 /** Revisión rápida para saber si el servidor puede sacar música (página /v1/music/diag). */
 async function diag({ all = false } = {}) {
   const out = { node: process.version, search: false, stream: false, cookies: !!readCookie(), proxy: !!PROXY, casa: relay.status() };
+  // ¿La PC de casa contesta? (una petición chiquita a YouTube por ella)
+  if (out.casa.connected) {
+    const t0 = Date.now();
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const r = await relay.relayFetch('https://www.youtube.com/generate_204', { signal: ctrl.signal });
+      clearTimeout(timer);
+      out.casa.ping = `${r.status} en ${Date.now() - t0} ms`;
+    } catch (e) {
+      out.casa.ping = `no contestó (${e.message})`;
+    }
+  }
   let id = '_PJvpq8uOZM';
   try {
-    const r = await videoSearch('Bad Bunny Monaco');
+    const within = (p, ms, what) =>
+      Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`${what} tardó más de ${ms / 1000} s`)), ms))]);
+    const r = await within(videoSearch('Bad Bunny Monaco'), 15000, 'La búsqueda');
     out.search = r.length > 0;
     id = r[0]?.track.id || id;
     streams.delete(id);
     const t0 = Date.now();
-    const s = await streamFor(id);
+    const s = await within(streamFor(id), 45000, 'Sacar el audio');
     out.stream = true;
     out.client = s.client;
     out.ms = Date.now() - t0;

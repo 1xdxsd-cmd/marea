@@ -226,7 +226,7 @@ async function relayFetch(input, init = {}) {
       pending.delete(id);
       p.rejectHead(new Error('Marea Casa tardó demasiado'));
     }
-  }, 20000);
+  }, 12000);
   const m = await head.finally(() => clearTimeout(timer));
   const noBody = method === 'HEAD' || m.status === 204 || m.status === 304;
   return new Response(noBody ? null : stream, { status: m.status, headers: m.headers || {} });
