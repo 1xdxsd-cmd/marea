@@ -495,6 +495,36 @@ app.use(
     },
   })
 );
+// ---------- Marea web (para iPhone y cualquier navegador) ----------
+
+app.use('/v1/music', require('./music/routes')({ d, bearer, rateLimit }));
+
+const webAppDir = path.join(__dirname, 'public', 'app');
+function webAppHeaders(res, filePath = '') {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+      "font-src https://fonts.gstatic.com; img-src 'self' https: data: blob:; media-src 'self' blob: data:; " +
+      "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'"
+  );
+  // El service worker y la página siempre se revisan para que las actualizaciones lleguen solas.
+  if (/(sw\.js|index\.html|manifest\.webmanifest)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+}
+app.get(['/app', '/app/'], (_req, res) => {
+  webAppHeaders(res, 'index.html');
+  res.sendFile(path.join(webAppDir, 'index.html'));
+});
+app.use(
+  '/app',
+  express.static(webAppDir, {
+    redirect: false,
+    index: false,
+    setHeaders: (res, filePath) => webAppHeaders(res, filePath),
+  })
+);
+
 // ---------- Web pública ----------
 
 // APK y otros archivos para descargar: sube marea.apk a public/downloads/ (o define MAREA_DOWNLOADS).

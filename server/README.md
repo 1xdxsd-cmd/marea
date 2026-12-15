@@ -27,7 +27,8 @@ node index.js         # en Pterodactyl usa SERVER_PORT y escucha en 0.0.0.0
 ```
 
 **Pterodactyl (egg de Node):** sube el *contenido* de `server/` directo a `/home/container`
-(`index.js`, `server.js`, `db.js`, `cli.js`, `package.json`, `package-lock.json` y la carpeta `public/`),
+(`index.js`, `server.js`, `db.js`, `cli.js`, `apk.js`, `package.json`, `package-lock.json` y las carpetas
+`music/` y `public/`),
 sin `node_modules` (el panel corre `npm install`). Pon `MAIN_FILE` = `index.js`; con `server.js` el
 panel intenta arrancarlo con `tsx`. No hace falta configurar el puerto: se usa el que asigna el panel.
 
@@ -134,3 +135,33 @@ El servidor decide quién *entra* a la app, pero el audio lo obtiene la app dire
 YouTube, no de tu servidor. Alguien con el APK y conocimientos técnicos podría recompilarlo
 sin esta verificación. Por eso, **no publiques el APK** en grupos abiertos: compártelo solo con
 tu familia. Sin conexión, la app deja usarse hasta 7 días desde la última verificación.
+
+## Marea web (iPhone y cualquier navegador)
+
+La misma app, en el navegador: **`https://tu-servidor/app/`**. En iPhone se abre en Safari y se instala
+con **Compartir → Agregar a inicio**: queda con su ícono, a pantalla completa y con controles en la
+pantalla de bloqueo. Se entra con la misma cuenta de la app, y los **Me gusta, playlists e historial**
+se sincronizan con la app de Android (usa el mismo respaldo en la nube).
+
+Qué trae: búsqueda con sugerencias, reproductor con fondo del color de la portada, letra en vivo
+(palabra por palabra cuando la fuente la trae, línea por línea si no), Tu radio semanal / mensual,
+radios de artistas, artistas similares, Lo más sonado (Top México), radio infinita, playlists y fila.
+
+### Cómo saca la música
+
+El servidor busca en YouTube Music / YouTube con [youtubei.js](https://github.com/LuanRT/YouTube.js) y
+entrega el audio AAC (el que reproduce el iPhone) por `/v1/music/stream/...`. Como YouTube amarra cada
+enlace a la IP del servidor, **el audio pasa por tu servidor**: cuenta ~4 MB por canción de ancho de banda.
+
+**Revisión rápida:** abre `https://tu-servidor/v1/music/diag`. Si dice `"search": true` y
+`"stream": true`, todo funciona. Si `stream` es `false`, YouTube está bloqueando la IP de tu servidor
+(pasa con algunos hostings); el detalle dice qué respondió cada cliente.
+
+### Ajustes (variables del panel)
+
+| Variable | Qué hace |
+|----------|----------|
+| `MAREA_WEB_FREE=1` | Abre la web también al plan gratis. Por defecto es solo para cuentas **Premium** (la web no tiene anuncios). |
+| `MAREA_CHART_PLAYLIST` | Id de la playlist de Deezer para "Lo más sonado" (por defecto `1111142361`, Top México). |
+
+Requisitos: Node 18 o más nuevo (recomendado 20+) y HTTPS (Safari no instala la app sin HTTPS).
