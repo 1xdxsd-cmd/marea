@@ -178,7 +178,10 @@ de YouTube (**usa una cuenta de repuesto**, no la personal):
 4. Sube el archivo como `youtube-cookies.txt` a `/home/container` (junto a `index.js`) y reinicia.
 5. Abre `/v1/music/diag`: debe decir `"cookies": true` y `"stream": true`.
 
-Otra opción es salir a YouTube por otra IP con `MAREA_YT_PROXY=http://usuario:clave@host:puerto`.
+Si `/v1/music/diag?all=1` dice que ningún método da la canción **completa** (por ejemplo YTMUSIC
+"solo el primer minuto"), la IP del hosting está marcada. La solución es salir a YouTube por una IP de
+casa (residencial) con `MAREA_YT_PROXY=http://usuario:clave@host:puerto`: desde una IP de casa los
+métodos de teléfono (ANDROID_VR, IOS) entregan la canción completa sin cookies.
 
 ### Ajustes (variables del panel)
 

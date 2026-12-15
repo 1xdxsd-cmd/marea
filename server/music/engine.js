@@ -112,6 +112,25 @@ async function yt(fresh = false) {
   return ytPromise;
 }
 
+// Los métodos de teléfono (ANDROID_VR, IOS) fallan si llevan cookies: van con una sesión sin ellas.
+const NO_COOKIE_CLIENTS = new Set(['ANDROID_VR', 'IOS']);
+let plainPromise = null;
+let plainCreatedAt = 0;
+async function ytFor(client, fresh = false) {
+  const main = await yt(fresh);
+  if (!ytHasCookie || !NO_COOKIE_CLIENTS.has(client)) return main;
+  if (fresh || !plainPromise || Date.now() - plainCreatedAt > YT_TTL) {
+    plainCreatedAt = Date.now();
+    plainPromise = lib()
+      .then((m) => m.Innertube.create({ retrieve_player: true, lang: 'es', location: 'MX', fetch: ytFetch }))
+      .catch((e) => {
+        plainPromise = null;
+        throw e;
+      });
+  }
+  return plainPromise;
+}
+
 // ---------- Utilidades ----------
 
 const str = (v) => (v == null ? '' : typeof v === 'string' ? v : v.text ?? (typeof v.toString === 'function' ? v.toString() : ''));
@@ -499,12 +518,13 @@ async function streamFor(id, { fresh = false } = {}) {
     const hit = streams.get(id);
     if (hit) return hit;
   }
-  const y = await yt(fresh);
+  await yt(fresh);
   const base = ytHasCookie ? CLIENTS_COOKIE : CLIENTS;
   const order = goodClient && base.includes(goodClient) ? [goodClient, ...base.filter((c) => c !== goodClient)] : base;
   const errors = [];
   for (const client of order) {
     try {
+      const y = await ytFor(client, fresh);
       const info = await y.getBasicInfo(id, { client });
       const fmts = (info.streaming_data?.adaptive_formats || []).filter(
         (f) => f.has_audio && !f.has_video && String(f.mime_type).startsWith('audio/mp4')
@@ -649,10 +669,11 @@ async function pipeDirect(id, req, res) {
 
 /** Prueba cada método de YouTube con una canción y dice cuáles entregan la canción completa. */
 async function diagClients(id) {
-  const y = await yt();
+  await yt();
   const out = {};
   for (const client of ytHasCookie ? CLIENTS_COOKIE : CLIENTS) {
     try {
+      const y = await ytFor(client);
       const info = await y.getBasicInfo(id, { client });
       const f = (info.streaming_data?.adaptive_formats || [])
         .filter((x) => x.has_audio && !x.has_video && String(x.mime_type).startsWith('audio/mp4'))
